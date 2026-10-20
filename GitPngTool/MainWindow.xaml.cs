@@ -29,13 +29,19 @@ public partial class MainWindow : Window
             return;
         }
 
-        SetLoading(true, "Fetching last 100 commits...");
+        if (!int.TryParse(TxtCommitCount.Text.Trim(), out int commitCount) || commitCount <= 0)
+        {
+            ShowError("Please enter a valid positive number for commit count.");
+            return;
+        }
+
+        SetLoading(true, $"Fetching last {commitCount} commits...");
 
         try
         {
-            // Call fast async GitService method targeting the last 100 commits
-            var commits = await GitService.GetLatestCommitsAsync(repoPath, count: 100);
+            var commits = await GitService.GetLatestCommitsAsync(repoPath, count: commitCount);
             DgCommits.ItemsSource = commits;
+            TxtCommitsHeader.Text = $"Latest {commitCount} Commits (selected commit is included in export range):";
         }
         catch (Exception ex)
         {
