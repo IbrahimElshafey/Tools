@@ -41,7 +41,7 @@ public partial class MainWindow : Window
         {
             var commits = await GitService.GetLatestCommitsAsync(repoPath, count: commitCount);
             DgCommits.ItemsSource = commits;
-            TxtCommitsHeader.Text = $"Latest {commitCount} Commits (selected commit is included in export range):";
+            TxtCommitsHeader.Text = $"Latest {commitCount} Commits (selected commit starts the exported commit series):";
         }
         catch (Exception ex)
         {
@@ -62,26 +62,20 @@ public partial class MainWindow : Window
             return;
         }
 
-        string tempDir = Path.Combine(Path.GetTempPath(), "GitPngExport_" + Guid.NewGuid().ToString("N"));
-        string? payload = null;
-
-        SetLoading(true, "Processing encode...");
+        SetLoading(true, "Exporting commit series...");
 
         try
         {
-            // 1. Export changed files in parallel asynchronously + generate delete_files.ps1
-            Directory.CreateDirectory(tempDir);
-            await GitService.ExportChangedFilesAsync(repoPath, selectedCommit.Hash, tempDir);
-
-            // 2. ZIP + Brotli compress the export off the UI thread
-            payload = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".br");
-            await Task.Run(() => CompressionService.CompressDirectoryToBrotli(tempDir, payload));
-
-            // 3. Pack the payload into a lossless PNG in the repo root
+            // Pack the whole commit range into a single PNG as one ordered patch series.
             string outputPng = Path.Combine(repoPath, $"git_change_{Random.Shared.Next(100000, 1000000)}.png");
-            await Task.Run(() => PngNoiseEncoder.EncodeToNoise(payload, outputPng));
+            string startCommit = string.IsNullOrWhiteSpace(selectedCommit.FullHash) ? selectedCommit.Hash : selectedCommit.FullHash;
+            EncodeResult result = await EncodeService.EncodeToPngAsync(repoPath, startCommit, outputPng, "HEAD", SetLoadingMessage);
 
-            MessageBox.Show($"Success! Created PNG in repo root:\n{outputPng}", "Completed", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(
+                $"Success! Packed {result.Manifest.Commits.Count} commit(s) into a single PNG:\n{outputPng}",
+                "Completed",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
@@ -89,9 +83,6 @@ public partial class MainWindow : Window
         }
         finally
         {
-            if (payload != null && File.Exists(payload)) File.Delete(payload);
-            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
-
             SetLoading(false);
         }
     }
@@ -119,28 +110,38 @@ public partial class MainWindow : Window
         }
 
         TxtLog.Clear();
-        Log("Starting Decode Operation...");
+        Log("Starting decode operation...");
         SetLoading(true, "Decoding PNG file...");
-
-        string tempBr = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".br");
-        string tempZip = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".zip");
 
         try
         {
-            await Task.Run(() =>
+            var options = new ReplayOptions
             {
-                PngNoiseEncoder.DecodeFromNoise(pngPath, tempBr);
-                Dispatcher.Invoke(() => Log("Converted PNG back to compressed stream."));
+                NewBranchName = string.IsNullOrWhiteSpace(TxtBranchName.Text) ? null : TxtBranchName.Text.Trim(),
+                PreserveAuthorDateAsCommitDate = ChkPreserveAuthorDate.IsChecked == true,
+                UseThreeWayMerge = ChkThreeWayMerge.IsChecked == true
+            };
 
-                CompressionService.DecompressBrotliToZip(tempBr, tempZip);
-                CompressionService.ExtractZip(tempZip, targetRepo);
-                Dispatcher.Invoke(() => Log($"Extracted changed files to '{targetRepo}'."));
+            DecodeResult result = await DecodeService.DecodeFromPngAsync(pngPath, targetRepo, options, LogFromAnyThread);
 
-                PowerShellRunner.RunDeleteScriptIfPresent(targetRepo, msg => Dispatcher.Invoke(() => Log(msg)));
-            });
-
-            Log("Decode and Extract operation finished successfully!");
-            MessageBox.Show("Decode process completed successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (result.UsedCommitSeries)
+            {
+                if (result.Replay!.Success)
+                {
+                    Log($"Replayed {result.Replay.AppliedCommitCount} commit(s) in order.");
+                    MessageBox.Show("Commit series applied successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    Log($"ERROR: {result.Replay.ErrorMessage}");
+                    ShowError("The commit series could not be fully applied. Check the log for details.");
+                }
+            }
+            else
+            {
+                Log("Legacy payload extracted successfully.");
+                MessageBox.Show("Decode process completed successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
         catch (Exception ex)
         {
@@ -149,9 +150,6 @@ public partial class MainWindow : Window
         }
         finally
         {
-            if (File.Exists(tempBr)) File.Delete(tempBr);
-            if (File.Exists(tempZip)) File.Delete(tempZip);
-
             SetLoading(false);
         }
     }
@@ -165,6 +163,14 @@ public partial class MainWindow : Window
         TxtLog.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}\n");
         TxtLog.ScrollToEnd();
     }
+
+    private void LogFromAnyThread(string message) => Dispatcher.Invoke(() => Log(message));
+
+    private void SetLoadingMessage(string message) => Dispatcher.Invoke(() =>
+    {
+        if (FindName("TxtLoadingMessage") is System.Windows.Controls.TextBlock txtMessage)
+            txtMessage.Text = message;
+    });
 
     private static void ShowError(string message) =>
         MessageBox.Show(message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
