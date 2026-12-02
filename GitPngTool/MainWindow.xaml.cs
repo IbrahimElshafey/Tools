@@ -1,7 +1,9 @@
 using GitPngTool.Models;
 using GitPngTool.Services;
 using Microsoft.Win32;
+using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -9,7 +11,7 @@ namespace GitPngTool;
 
 /// <summary>
 /// Thin UI layer. All real work lives in the Services namespace so it is easy to
-/// test and extend (encode pipeline: Git -> ZIP -> Brotli -> PNG, and the reverse).
+/// test and extend (encode pipeline: Git -> manifest + blobs -> ZIP -> Brotli -> PNG, and the reverse).
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -41,7 +43,7 @@ public partial class MainWindow : Window
         {
             var commits = await GitService.GetLatestCommitsAsync(repoPath, count: commitCount);
             DgCommits.ItemsSource = commits;
-            TxtCommitsHeader.Text = $"Latest {commitCount} Commits (selected commit is included in export range):";
+            TxtCommitsHeader.Text = $"Latest {commitCount} Commits (the selected commit is the oldest one included; every commit up to HEAD is exported separately):";
         }
         catch (Exception ex)
         {
@@ -56,32 +58,65 @@ public partial class MainWindow : Window
     private async void BtnProcessEncode_Click(object sender, RoutedEventArgs e)
     {
         string repoPath = TxtRepoPath.Text.Trim();
-        if (DgCommits.SelectedItem is not CommitItem selectedCommit)
+
+        if (!Directory.Exists(repoPath))
         {
-            MessageBox.Show("Please select a commit first.", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShowError("Please enter a valid repository path.");
             return;
         }
 
-        string tempDir = Path.Combine(Path.GetTempPath(), "GitPngExport_" + Guid.NewGuid().ToString("N"));
-        string? payload = null;
+        if (DgCommits.SelectedItem is not CommitItem selectedCommit)
+        {
+            MessageBox.Show("Please select the oldest commit to include.", "Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
 
-        SetLoading(true, "Processing encode...");
+        var dialog = new SaveFileDialog
+        {
+            Filter = "PNG Image (*.png)|*.png",
+            FileName = $"git_commits_{DateTime.Now:yyyyMMdd_HHmmss}.png",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+        };
+
+        if (dialog.ShowDialog() != true)
+            return;
+
+        string stagingDir = Path.Combine(Path.GetTempPath(), "GitPngExport_" + Guid.NewGuid().ToString("N"));
+        string payload = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".br");
+
+        SetLoading(true, "Exporting commits...");
 
         try
         {
-            // 1. Export changed files in parallel asynchronously + generate delete_files.ps1
-            Directory.CreateDirectory(tempDir);
-            await GitService.ExportChangedFilesAsync(repoPath, selectedCommit.Hash, tempDir);
+            string? baseExclusive = await GitService.GetFirstParentAsync(repoPath, selectedCommit.Hash);
+            string repositoryName = new DirectoryInfo(repoPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)).Name;
 
-            // 2. ZIP + Brotli compress the export off the UI thread
-            payload = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".br");
-            await Task.Run(() => CompressionService.CompressDirectoryToBrotli(tempDir, payload));
+            GitPngExportResult export = await GitService.ExportCommitRangeAsync(
+                repoPath, baseExclusive, "HEAD", stagingDir, repositoryName);
 
-            // 3. Pack the payload into a lossless PNG in the repo root
-            string outputPng = Path.Combine(repoPath, $"git_change_{Random.Shared.Next(100000, 1000000)}.png");
-            await Task.Run(() => PngNoiseEncoder.EncodeToNoise(payload, outputPng));
+            SetLoading(true, "Compressing archive...");
+            await Task.Run(() => CompressionService.CompressDirectoryToBrotli(stagingDir, payload));
 
-            MessageBox.Show($"Success! Created PNG in repo root:\n{outputPng}", "Completed", MessageBoxButton.OK, MessageBoxImage.Information);
+            SetLoading(true, "Writing PNG...");
+            IReadOnlyList<string> images = await Task.Run(() => PngNoiseEncoder.EncodePayloadFile(payload, dialog.FileName));
+
+            var message = new StringBuilder();
+            message.AppendLine($"Success! {export.Manifest.Commits.Count} commit(s) exported as separate entries.");
+            message.AppendLine($"Stored files: {export.Manifest.Files.Count}");
+            message.AppendLine();
+            message.AppendLine(images.Count == 1 ? "Created image:" : $"Created {images.Count} image parts:");
+            foreach (string image in images)
+                message.AppendLine(image);
+
+            if (export.Warnings.Count > 0)
+            {
+                message.AppendLine();
+                message.AppendLine("Warnings:");
+                foreach (string warning in export.Warnings)
+                    message.AppendLine("- " + warning);
+            }
+
+            MessageBox.Show(message.ToString(), "Completed", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
@@ -89,16 +124,15 @@ public partial class MainWindow : Window
         }
         finally
         {
-            if (payload != null && File.Exists(payload)) File.Delete(payload);
-            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
-
+            if (File.Exists(payload)) File.Delete(payload);
+            TryDeleteDirectory(stagingDir);
             SetLoading(false);
         }
     }
 
     #endregion
 
-    #region Decode (PNG -> Repo)
+    #region Decode (PNG -> Commits)
 
     private void BtnBrowsePng_Click(object sender, RoutedEventArgs e)
     {
@@ -112,35 +146,60 @@ public partial class MainWindow : Window
         string targetRepo = TxtDecodeRepoPath.Text.Trim();
         string pngPath = TxtPngPath.Text.Trim();
 
-        if (!Directory.Exists(targetRepo) || !File.Exists(pngPath))
+        if (string.IsNullOrWhiteSpace(targetRepo) || !File.Exists(pngPath))
         {
             ShowError("Please ensure both target repo path and PNG path are valid.");
             return;
         }
 
+        if (!TryParseIndex(TxtFromIndex.Text, out int fromIndex) || !TryParseOptionalIndex(TxtToIndex.Text, out int? toIndex))
+        {
+            ShowError("Commit indexes must be non-negative whole numbers (or empty for 'To').");
+            return;
+        }
+
+        var options = new RestoreOptions
+        {
+            TargetDirectory = targetRepo,
+            Mode = ChkGitCommits.IsChecked == true ? RestoreMode.GitCommits : RestoreMode.WorkingTree,
+            VerifyHashes = ChkVerifyHashes.IsChecked == true,
+            ApplyDeletions = ChkApplyDeletions.IsChecked == true,
+            DryRun = ChkDryRun.IsChecked == true,
+            FromIndex = fromIndex,
+            ToIndex = toIndex
+        };
+
         TxtLog.Clear();
-        Log("Starting Decode Operation...");
+        Log("Starting decode operation...");
         SetLoading(true, "Decoding PNG file...");
 
-        string tempBr = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".br");
-        string tempZip = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".zip");
+        string payload = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".br");
+        string zip = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".zip");
+        string stagingDir = Path.Combine(Path.GetTempPath(), "GitPngRestore_" + Guid.NewGuid().ToString("N"));
 
         try
         {
-            await Task.Run(() =>
+            RestoreReport report = await Task.Run(() =>
             {
-                PngNoiseEncoder.DecodeFromNoise(pngPath, tempBr);
-                Dispatcher.Invoke(() => Log("Converted PNG back to compressed stream."));
+                long payloadLength = PngNoiseEncoder.DecodePayloadToFile(pngPath, payload);
+                LogFromWorker($"Recovered {payloadLength:N0} compressed bytes from PNG.");
 
-                CompressionService.DecompressBrotliToZip(tempBr, tempZip);
-                CompressionService.ExtractZip(tempZip, targetRepo);
-                Dispatcher.Invoke(() => Log($"Extracted changed files to '{targetRepo}'."));
+                CompressionService.DecompressBrotliToZip(payload, zip);
+                CompressionService.ExtractZip(zip, stagingDir);
+                LogFromWorker("Archive extracted.");
 
-                PowerShellRunner.RunDeleteScriptIfPresent(targetRepo, msg => Dispatcher.Invoke(() => Log(msg)));
+                return RestoreService.Restore(stagingDir, options, LogFromWorker);
             });
 
-            Log("Decode and Extract operation finished successfully!");
-            MessageBox.Show("Decode process completed successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
+            Log($"Commits applied: {report.CommitsApplied}, files written: {report.FilesWritten}, deleted: {report.FilesDeleted}, skipped: {report.FilesSkipped}.");
+
+            if (report.TreeMismatches.Count > 0)
+                Log($"WARNING: {report.TreeMismatches.Count} commit(s) did not reproduce the archived tree hash.");
+
+            if (report.DryRun)
+                MessageBox.Show("Dry run completed. Nothing was written.", "Dry Run", MessageBoxButton.OK, MessageBoxImage.Information);
+            else
+                MessageBox.Show("Decode process completed successfully!", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
@@ -149,9 +208,9 @@ public partial class MainWindow : Window
         }
         finally
         {
-            if (File.Exists(tempBr)) File.Delete(tempBr);
-            if (File.Exists(tempZip)) File.Delete(tempZip);
-
+            if (File.Exists(payload)) File.Delete(payload);
+            if (File.Exists(zip)) File.Delete(zip);
+            TryDeleteDirectory(stagingDir);
             SetLoading(false);
         }
     }
@@ -166,27 +225,62 @@ public partial class MainWindow : Window
         TxtLog.ScrollToEnd();
     }
 
+    private void LogFromWorker(string message) => Dispatcher.Invoke(() => Log(message));
+
+    private static bool TryParseIndex(string text, out int value)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            value = 0;
+            return true;
+        }
+
+        return int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value) && value >= 0;
+    }
+
+    private static bool TryParseOptionalIndex(string text, out int? value)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            value = null;
+            return true;
+        }
+
+        if (int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed >= 0)
+        {
+            value = parsed;
+            return true;
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch
+        {
+            // best effort cleanup
+        }
+    }
+
     private static void ShowError(string message) =>
         MessageBox.Show(message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
 
-    /// <summary>
-    /// Controls the visibility of a loading panel/popup in your XAML.
-    /// Assumes XAML controls named LoadingOverlay (Grid/Canvas/Popup) and TxtLoadingMessage (TextBlock).
-    /// </summary>
+    /// <summary>Controls the visibility of the loading overlay and disables interaction while busy.</summary>
     private void SetLoading(bool isLoading, string message = "Loading...")
     {
-        // If you have a loading grid or popup in MainWindow.xaml, configure it here:
         if (FindName("LoadingOverlay") is FrameworkElement loadingOverlay)
-        {
             loadingOverlay.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
-        }
 
         if (FindName("TxtLoadingMessage") is System.Windows.Controls.TextBlock txtMessage)
-        {
             txtMessage.Text = message;
-        }
 
-        // Disable primary interaction buttons during background work
         BtnLoadCommits.IsEnabled = !isLoading;
         BtnProcessEncode.IsEnabled = !isLoading;
         BtnProcessDecode.IsEnabled = !isLoading;

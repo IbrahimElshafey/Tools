@@ -1,96 +1,186 @@
-﻿# Git-to-PNG Commit Stashing Tool
+# GitPngTool — Per-Commit Archive in PNG Images
 
-A WPF application built on .NET 8/9 that packs Git commit code changes into compressed, encrypted-style PNG noise images for transport, offline backup, or visual stashing, with reverse extraction and execution capabilities.
+A WPF application (.NET 10, `net10.0-windows`) that packs **every git commit of a range separately** into a
+single compressed payload, stores that payload inside lossless PNG "noise" images, and can replay the archive
+back into files **or** into real git commits.
+
+Schema version **2**. Images produced by the previous (v1) build are intentionally rejected.
 
 ---
 
-## Architecture Overview
+## 1. Pipeline
 
 ```
-[ Git Repo ] ──► [ Extract Diffs ] ──► [ ZIP Directory ] ──► [ Brotli Compression ] ──► [ PNG Image ]
-                                                                                               │
-[ Git Repo ] ◄── [ Run delete_files.ps1 ] ◄── [ Extract Files ] ◄── [ Decompress Stream ] ◄────┘
-
+[ Git Repo ]
+	 │  git log --first-parent --reverse  +  git diff-tree --raw -z  +  git cat-file --batch
+	 ▼
+[ Staging folder ]   1.bin, 2.bin, 3.bin, …  +  manifest.json
+	 │  ZIP (SmallestSize) → Brotli (SmallestSize)
+	 ▼
+[ payload.br ]  ──►  [ PNG part(s) with GPNG header ]
+								│
+								▼   (restore plan)
+[ Working tree files ]  or  [ Replayed git commits ]
 ```
 
----
+Stages are implemented by:
 
-## 1. Encode Workflow (Git Commit to PNG)
-
-### **Step 1: Input & Selection**
-
-* **Repository Target:** Accepts a valid local Git repository path.
-* **Commit Resolution:** Queries the git log (`git log -20 --oneline`) and displays the latest 20 commits in a selectable grid containing:
-* Commit Hash
-* Commit Message
-
-
-
-### **Step 2: Change Extraction**
-
-* Calculates the target commit diff range: `[Selected_Commit_ID]^..HEAD`.
-* Queries git status via `git diff-tree --no-commit-id --name-status -r <Range>`.
-* Creates an isolated temporary directory (`%TEMP%\GitPngExport_<GUID>`).
-* **File Handling Logic:**
-* **Added / Modified / Copied / Renamed (`A`, `M`, `C`, `R`):** Reads the complete, full file content as raw bytes directly from `HEAD` using `git show HEAD:<FilePath>` via `StandardOutput.BaseStream` (preserving Arabic UTF-8 strings, Windows-1256, and binary files without corruption).
-* **Deleted (`D`):** Converts POSIX forward slashes (`/`) to standard Windows backslashes (`\`) and writes a `delete_files.ps1` PowerShell script inside the temporary folder using `Join-Path` syntax.
-
-
-
-### **Step 3: Dual-Stage Compression**
-
-1. **Archive Generation:** Compresses the temporary directory into a `.zip` archive using `CompressionLevel.SmallestSize`.
-2. **Stream Shrinking:** Passes the `.zip` binary stream through a `BrotliStream` compressor (`CompressionLevel.SmallestSize`) to yield a `.br` compressed binary payload.
-
-### **Step 4: Image Encoding**
-
-* Reads the raw byte array of the Brotli-compressed file.
-* Calculates total 24-bit RGB pixels needed: $\lceil \text{FileSizeBytes} / 3 \rceil$.
-* Determines square image dimensions: $S = \lceil \sqrt{\text{TotalPixels}} \rceil$.
-* Locks bitmap bytes using `BitmapData.LockBits` (`PixelFormat.Format24bppRgb`).
-
-
-* Copies byte data row-by-row into image scanlines taking GDI+ stride alignment into account.
-
-
-* Saves the resulting image as a lossless PNG (`git_change_<Random6Digits>.png`) directly into the root of the selected Git repository.
+| Stage | Type |
+|---|---|
+| Commit range + per-commit diff + blob export | `Services/GitService.cs`, `Services/GitBlobReader.cs` |
+| Manifest read/write/validate | `Services/ManifestService.cs` |
+| ZIP + Brotli | `Services/CompressionService.cs` |
+| PNG envelope | `Services/PngNoiseEncoder.cs` |
+| Replay (files or commits) | `Services/RestoreService.cs` |
+| UI | `MainWindow.xaml` / `MainWindow.xaml.cs` |
 
 ---
 
-## 2. Decode Workflow (PNG to Repository State)
+## 2. Encode workflow (git → PNG)
 
-### **Step 1: Target Specification**
+1. **Repository + range selection.** The grid lists the latest *N* commits (`git log`). The **selected** commit is
+   the *oldest* commit included; the range always ends at `HEAD`.
+2. **Base commit.** The base is the **first parent** of the selected commit, so a root commit yields an empty base
+   and the whole history is exported.
+3. **Range walk.** `git log --first-parent --reverse` produces the replay order. Merges are diffed against their
+   **first parent only** (see limitations).
+4. **Per-commit diff.** For every commit `git diff-tree --raw -z --root -r -M -C` is parsed:
 
-* Accepts the target repository directory where changes should be applied.
-* Accepts the source PNG image created by the encoder.
+   | git status | Manifest bucket |
+   |---|---|
+   | `A`, `C`, `T` | `AddedFiles` |
+   | `M` | `UpdatedFiles` |
+   | `D` | `DeletedFiles` |
+   | `R` | `DeletedFiles` (old path) **+** `AddedFiles` (new path, `OldFilePath` set) |
 
-### **Step 2: Image Decoding**
+   Submodule entries (`160000`) are skipped and reported as warnings; symlinks (`120000`) are stored with their
+   mode and restored as plain files with a warning.
+5. **Blob storage.** Full file contents (never deltas) are streamed with one long-lived
+   `git cat-file --batch` process into `<FileId>.bin` files in the staging folder. The folder is **flat** — the
+   real paths only live in `manifest.json`.
+6. **FileId assignment.** IDs are deduplicated by **blob SHA**, so identical content stored by several commits is
+   written once. Files are numbered `1, 2, 3, …`.
+7. **Compression.** The staging folder is zipped (`CompressionLevel.SmallestSize`) and the zip is Brotli-compressed.
+8. **PNG encoding.** The payload is written to the PNG chosen in the Save dialog; the header is 50 bytes:
 
-* Opens the PNG file with `System.Drawing.Bitmap`.
+   ```
+   "GPNG" (4) | version (1) | flags (1) | part index (2 LE) | part count (2 LE)
+			  | payload length of this part (8 LE) | SHA-256 of this part (32)
+   ```
 
-
-* Locks image bits (`Format24bppRgb`) and extracts total raw byte data row-by-row into a byte array.
-
-
-* Writes the raw extracted byte array to a temporary `.br` file.
-
-### **Step 3: Decompression & Extraction**
-
-* Decompresses the Brotli stream (`BrotliStream.Decompress`) back into a temporary `.zip` archive.
-* Extracts all files from the `.zip` archive into the specified target repository path (overwriting existing files).
-
-### **Step 4: Post-Extraction Cleanup**
-
-* Checks if `delete_files.ps1` exists in the root of the target repository.
-* If present, initializes an in-process PowerShell engine (`System.Management.Automation.PowerShell`).
-* Sets process execution policy (`Set-ExecutionPolicy -ExecutionPolicy Unrestricted -Scope Process`).
-* Executes `delete_files.ps1` to remove obsolete/deleted files safely without throwing errors on missing paths.
-* Displays an execution log in the UI detailing each completed stage.
+   Payloads above 16 MB are split into `<name>.partNNofMM.png`; decoding any part resolves its siblings.
 
 ---
 
-## 3. Data Safety & Encoding Rules
+## 3. Manifest format (`manifest.json`)
 
-* **Text & Binary Preservation:** All file retrievals rely on stdout byte streams instead of string parsing to prevent character distortion in localized files (e.g., Arabic text, UTF-8 without BOM, non-ASCII comments).
-* **Path Normalization:** Forward slashes from Git diff trees are explicitly sanitized to backslashes for Windows path execution.
-* **Lossless Output:** The encoder enforces PNG formatting to prevent lossy compression algorithms (like JPEG) from altering pixel byte streams.
+```json
+{
+  "SchemaVersion": 2,
+  "ToolVersion": "2.0",
+  "CreatedUtc": "2026-02-12T10:00:00+00:00",
+  "SourceRepository": "repo",
+  "BaseCommit": "…",
+  "EndCommit": "…",
+  "PathFormat": "posix",
+  "Files": {
+	"1001": { "Length": 812, "Sha256": "…" },
+	"1002": { "Length": 2331, "Sha256": "…" }
+  },
+  "Commits": [
+	{
+	  "Index": 0,
+	  "CommitHash": "…",
+	  "ParentCommitHash": "…",
+	  "TreeHash": "…",
+	  "CommitMessage": "Update Docs",
+	  "CommitBody": "",
+	  "AuthorName": "Author",
+	  "AuthorEmail": "author@example.com",
+	  "AuthorDate": "2026-12-01T09:00:00+03:00",
+	  "AddedFiles":   [ { "FilePath": "docs/readme-v2.md", "FileId": 1001, "OldFilePath": null, "Mode": "100644" } ],
+	  "DeletedFiles": [ { "FilePath": "docs/readme-v1.md" } ],
+	  "UpdatedFiles": [ { "FilePath": "docs/How-to-build.md", "FileId": 1002, "Mode": "100644" } ]
+	}
+  ]
+}
+```
+
+* Paths are repo-relative POSIX paths (`/`), not prefixed with the repository folder name.
+* `Files` is the blob table; the blob for `FileId` *n* is `n.bin` in the same folder as `manifest.json`.
+* `CommitHash` / `ParentCommitHash` / `TreeHash` are source-repository hashes. They are **metadata for
+  verification only** — replayed commits get new hashes.
+* `Index` is the zero-based replay position; it must be unique and contiguous.
+
+### Does a file updated in N commits appear N times?
+
+**Yes, once per commit — but the ID is content-based, not commit-based.**
+
+* `UpdatedFiles` contains one entry for every commit that touched the path.
+* `FileId` identifies the **content** (blob SHA-256 dedupe). N different contents ⇒ N different IDs; if a commit
+  restores an earlier version (e.g. `v1 → v2 → v3 → v2`), that last entry **reuses** the ID of the second commit
+  instead of storing the bytes twice.
+
+---
+
+## 4. Decode / restore plan
+
+The Decode tab exposes the configurable plan (`Models/RestoreOptions.cs`):
+
+| Option | Meaning |
+|---|---|
+| `TargetDirectory` | Repository or folder to restore into |
+| `Mode` | `WorkingTree` (files only) or `GitCommits` (files **+ one real commit per manifest entry**) |
+| `Overwrite` | `Overwrite` / `Skip` / `Fail` (WorkingTree mode; commit replay always overwrites) |
+| `ApplyDeletions` | Honour `DeletedFiles` entries |
+| `VerifyHashes` | Check every blob's length + SHA-256 before it is used |
+| `DryRun` | Validate and report, write nothing |
+| `FromIndex` / `ToIndex` | Replay a sub-range of commits (empty `ToIndex` = last) |
+
+Execution:
+
+1. Read `manifest.json`, validate schema, unique indices, path safety (absolute paths, `..`, reserved device
+   names, invalid characters) and that every referenced `FileId` exists.
+2. Optionally verify blob hashes; a mismatch throws instead of writing corrupted content.
+3. For each commit in range: write added/updated files (from their blobs), delete removed files when enabled.
+4. In `GitCommits` mode, `git init` the target when needed, stage the changes and create a commit with
+   `--allow-empty --no-verify`, reusing the recorded message, author, committer date and `100755` file modes.
+   Git runs with `core.autocrlf=false`, `core.safecrlf=false`, `commit.gpgsign=false` so Windows settings cannot
+   alter the archived bytes.
+5. Compare the resulting `git write-tree` hash with the recorded `TreeHash`; mismatches are reported in
+   `RestoreReport.TreeMismatches` instead of failing the run.
+6. Report applied commits, files written/deleted/skipped, warnings and mismatches in the log pane.
+
+---
+
+## 5. Known limitations
+
+* **Commit hashes change.** Replay reproduces trees, messages, authors and dates, but committer identity/timestamps
+  differ, so hashes cannot match the source. Tree hashes are compared instead.
+* **Merges.** Only the first-parent diff is archived; the second-parent history of a merge is not replayed.
+* **Linear replay.** `--first-parent --reverse` implies the archived range is a linear chain, not a full DAG.
+* **No v1 compatibility.** Images without the `GPNG` header are rejected with an explanatory error.
+* **Deleted files carry no content** — the archive records the path only, so restoring a deleted file's old content
+  requires an earlier commit in the same range.
+* **Symlinks/submodules** are approximated (see encode step 4).
+
+---
+
+## 6. Tests
+
+`GitPngTool.Tests` (MSTest 4, `net10.0-windows`) creates throwaway local repositories under `%TEMP%` and covers:
+
+* `CommitTransferTests`
+  * `MoveCommitsBetweenRepositories_PreservesMessagesAndTrees` — commits authored in repo A, archived to PNG, then
+	replayed into repo B; messages, file contents and tree hashes are compared.
+  * `SameFileUpdatedInMultipleCommits_UsesDistinctIdsPerContent` — the dedupe rule from section 3.
+  * `Restore_WorkingTree_WritesFilesAndAppliesDeletions`, `Restore_DryRun_DoesNotWriteAnything`.
+* `PngPayloadTests`
+  * Multi-part round trip, missing-header rejection, path traversal rejection, blob hash mismatch rejection,
+	manifest JSON round trip.
+
+Run with:
+
+```
+dotnet test GitPngTool.Tests\GitPngTool.Tests.csproj
+```
