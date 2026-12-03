@@ -188,7 +188,11 @@ public partial class MainWindow : Window
                 CompressionService.ExtractZip(zip, stagingDir);
                 LogFromWorker("Archive extracted.");
 
-                return RestoreService.Restore(stagingDir, options, LogFromWorker);
+                GitPngManifest manifest = ManifestService.ReadManifest(stagingDir);
+                if (manifest.Commits.Count > 0)
+                    LogFromWorker($"Archive contains {manifest.Commits.Count} commit(s) (valid indexes 0..{manifest.Commits.Count - 1}).");
+
+                return RestoreService.Restore(manifest, stagingDir, options, LogFromWorker);
             });
 
             Log($"Commits applied: {report.CommitsApplied}, files written: {report.FilesWritten}, deleted: {report.FilesDeleted}, skipped: {report.FilesSkipped}.");

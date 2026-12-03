@@ -137,6 +137,12 @@ The Decode tab exposes the configurable plan (`Models/RestoreOptions.cs`):
 | `DryRun` | Validate and report, write nothing |
 | `FromIndex` / `ToIndex` | Replay a sub-range of commits (empty `ToIndex` = last) |
 
+`FromIndex`/`ToIndex` are **positions inside the archive**, not git hashes and not counts of commits to
+create: `0` is the oldest archived commit and the last valid index is `Commits.Count - 1`. `ToIndex` values
+past the end are clamped to the last commit; a `FromIndex` outside the archive or greater than `ToIndex`
+fails before anything is written, with a message that states how many commits the archive holds and the
+valid index range.
+
 Execution:
 
 1. Read `manifest.json`, validate schema, unique indices, path safety (absolute paths, `..`, reserved device

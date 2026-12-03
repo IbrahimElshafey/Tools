@@ -30,11 +30,7 @@ public static class RestoreService
             throw new ArgumentException("A target directory is required.", nameof(options));
 
         List<ManifestCommit> commits = manifest.Commits.OrderBy(c => c.Index).ToList();
-        int from = Math.Max(0, options.FromIndex);
-        int to = Math.Min(options.ToIndex ?? commits.Count - 1, commits.Count - 1);
-
-        if (from > to)
-            throw new ArgumentOutOfRangeException(nameof(options.FromIndex), $"Invalid commit range {from}..{to}.");
+        (int from, int to) = ResolveCommitRange(options.FromIndex, options.ToIndex, commits.Count);
 
         var report = new RestoreReport { DryRun = options.DryRun };
 
@@ -73,6 +69,34 @@ public static class RestoreService
         }
 
         return report;
+    }
+
+    /// <summary>
+    /// Validates a requested replay range against the number of commits stored in the archive and
+    /// clamps the end index to the last archived commit. The exception message is user facing and
+    /// states the valid range so the UI can show it directly.
+    /// </summary>
+    public static (int From, int To) ResolveCommitRange(int fromIndex, int? toIndex, int commitCount)
+    {
+        if (commitCount <= 0)
+            throw new ArgumentException("The archive does not contain any commits to restore.");
+
+        int lastIndex = commitCount - 1;
+        string validRange = $"the archive contains {commitCount} commit(s), so valid indexes are 0..{lastIndex}";
+
+        if (fromIndex >= commitCount)
+            throw new ArgumentException($"'From' commit index {fromIndex} is outside the archive: {validRange}.");
+
+        if (toIndex < 0)
+            throw new ArgumentException($"'To' commit index {toIndex} cannot be negative: {validRange}.");
+
+        int from = Math.Max(0, fromIndex);
+        int to = Math.Min(toIndex ?? lastIndex, lastIndex);
+
+        if (from > to)
+            throw new ArgumentException($"'From' commit index {from} must not be greater than 'To' commit index {to}: {validRange}.");
+
+        return (from, to);
     }
 
     private static void ApplyFiles(ManifestCommit commit, string stagingDirectory, RestoreOptions options, RestoreReport report)
