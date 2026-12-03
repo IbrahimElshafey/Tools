@@ -1,8 +1,7 @@
 {
   "profiles": {
     "AlRajhiParser": {
-      "commandName": "Project",
-      "commandLineArgs": "\"D:\\MySrc\\Tools\\AlRajhiParser\\sample.pdf\""
+      "commandName": "Project"
     }
   }
 }

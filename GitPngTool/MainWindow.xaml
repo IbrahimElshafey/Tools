@@ -35,7 +35,9 @@
                                 x:Name="TxtRepoPath"
                                 Width="560"
                                 Height="25"
-                                ToolTip="Enter or paste the full path of the git repository to export (for example C:\Projects\MyRepo)."
+                                GotFocus="FolderPathBox_GotFocus"
+                                LostFocus="FolderPathBox_LostFocus"
+                                ToolTip="Enter or paste the full path of the git repository to export (for example C:\Projects\MyRepo). Focusing an empty box opens a folder picker."
                                 VerticalContentAlignment="Center" />
                             <TextBlock
                                 Margin="10,0,5,0"
@@ -138,7 +140,9 @@
                                 x:Name="TxtDecodeRepoPath"
                                 Width="560"
                                 Height="25"
-                                ToolTip="Full path of the destination folder. It is created/initialised as a git repository when 'Create git commits' is checked."
+                                GotFocus="FolderPathBox_GotFocus"
+                                LostFocus="FolderPathBox_LostFocus"
+                                ToolTip="Full path of the destination folder. It is created/initialised as a git repository when 'Create git commits' is checked. Focusing an empty box opens a folder picker."
                                 VerticalContentAlignment="Center" />
                         </StackPanel>
 

@@ -6,6 +6,8 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace GitPngTool;
 
@@ -216,6 +218,63 @@ public partial class MainWindow : Window
             if (File.Exists(zip)) File.Delete(zip);
             TryDeleteDirectory(stagingDir);
             SetLoading(false);
+        }
+    }
+
+    #endregion
+
+    #region Folder path picker
+
+    private bool _folderPromptShown;
+    private bool _folderDialogOpen;
+
+    /// <summary>Opens the folder picker when an empty folder path box receives focus.</summary>
+    private void FolderPathBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is not TextBox textBox || _folderPromptShown || !string.IsNullOrWhiteSpace(textBox.Text))
+            return;
+
+        _folderPromptShown = true;
+
+        // Defer so the TextBox finishes its focus transition before the modal dialog opens.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => ShowFolderPicker(textBox)));
+    }
+
+    private void FolderPathBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        // While the picker is open the TextBox loses focus; keep the prompt suppressed so
+        // cancelling the dialog does not immediately reopen it.
+        if (!_folderDialogOpen)
+            _folderPromptShown = false;
+    }
+
+    private void ShowFolderPicker(TextBox textBox)
+    {
+        // Focus may have moved elsewhere while the dialog was being queued.
+        if (!textBox.IsKeyboardFocusWithin || !string.IsNullOrWhiteSpace(textBox.Text))
+        {
+            _folderPromptShown = false;
+            return;
+        }
+
+        _folderDialogOpen = true;
+        try
+        {
+            var dialog = new OpenFolderDialog
+            {
+                Title = "Select Folder",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+            };
+
+            if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+            {
+                textBox.Text = dialog.FolderName;
+                textBox.CaretIndex = textBox.Text.Length;
+            }
+        }
+        finally
+        {
+            _folderDialogOpen = false;
         }
     }
 
