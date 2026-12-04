@@ -1,12 +1,12 @@
 using System.Text.Json;
 
-namespace AlRajhiParser;
+namespace AlRajhiParser.Core.Classification;
 
 /// <summary>
 /// Transaction categories are matched with ordered rules read from appsettings.json,
 /// so merchants can be classified without rebuilding the tool.
 /// </summary>
-internal sealed class CategoryClassifier
+public sealed class CategoryClassifier : ICategoryClassifier
 {
     public const string FileName = "appsettings.json";
 
@@ -134,7 +134,7 @@ internal sealed class CategoryClassifier
     /// unmatched movement that moves money between the holder's own accounts is an internal
     /// transfer; anything else gets the fallback for its side.
     /// </summary>
-    public Classification Classify(string text, decimal amount)
+    public CategoryMatch Classify(string text, decimal amount)
     {
         var side = SideOf(amount);
 
@@ -146,17 +146,17 @@ internal sealed class CategoryClassifier
             // A rule that only names a payment channel ('شراء عبر نقاط البيع') says nothing about what
             // the money bought, so it is reported as unclassified even though it matched.
             if (IsPlaceholder(rule.Name))
-                return new Classification(rule.Name, OtherGroup, Flows.Uncategorized);
+                return new CategoryMatch(rule.Name, OtherGroup, Flows.Uncategorized);
 
-            return new Classification(rule.Name, rule.Group, rule.Flow ?? DefaultFlow(side));
+            return new CategoryMatch(rule.Name, rule.Group, rule.Flow ?? DefaultFlow(side));
         }
 
         if (IsInternalAccount(text))
-            return new Classification(InternalTransferCategory, InternalTransferCategory, Flows.Transfer);
+            return new CategoryMatch(InternalTransferCategory, InternalTransferCategory, Flows.Transfer);
 
         return side == MovementSide.Credit
-            ? new Classification(CreditFallback, OtherGroup, Flows.Uncategorized)
-            : new Classification(DebitFallback, OtherGroup, Flows.Uncategorized);
+            ? new CategoryMatch(CreditFallback, OtherGroup, Flows.Uncategorized)
+            : new CategoryMatch(DebitFallback, OtherGroup, Flows.Uncategorized);
     }
 
     private static string DefaultFlow(MovementSide side)
@@ -392,7 +392,7 @@ internal sealed class CategoryClassifier
 }
 
 /// <summary>What a transaction turned out to be: the leaf category, its bucket and the money flow.</summary>
-internal readonly record struct Classification(string Category, string Group, string Flow)
+public readonly record struct CategoryMatch(string Category, string Group, string Flow)
 {
     /// <summary>
     /// The text a rule matches against. Parsing and re-classification build it the same way from the
@@ -403,7 +403,7 @@ internal readonly record struct Classification(string Category, string Group, st
 }
 
 /// <summary>The money flows a transaction can belong to.</summary>
-internal static class Flows
+public static class Flows
 {
     public const string Expense = "Expense";
     public const string Income = "Income";

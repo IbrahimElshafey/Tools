@@ -1,13 +1,13 @@
 using System.Text.RegularExpressions;
 
-namespace AlRajhiParser;
+namespace AlRajhiParser.Core.Text;
 
 /// <summary>
 /// The "تفاصيل العملية" cell always holds three parts: the classification on the first line, then
 /// the time and the note. The labels extract as "value:label", so each fragment is matched by its
 /// label once <see cref="ArabicText"/> has put it back in logical order.
 /// </summary>
-internal static class DetailsParser
+public static class DetailsParser
 {
     private static readonly Regex TimeRx = new(
         @"الوقت\s*:\s*(?<value>\d{1,2}:\d{2}(?::\d{2})?)",
@@ -62,4 +62,4 @@ internal static class DetailsParser
         => SpacesRx.Replace(SeparatorsRx.Replace(text, " "), " ").Trim(' ', ',', '|', ':');
 }
 
-internal sealed record TransactionDetails(string Type, string Time, string Note);
+public sealed record TransactionDetails(string Type, string Time, string Note);

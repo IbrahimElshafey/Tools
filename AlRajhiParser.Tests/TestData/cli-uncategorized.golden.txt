@@ -1,0 +1,15 @@
+Database: '<database>'
+
+0 rows uncategorized (0.0% of 8 rows, 0.00 SAR).
+
+4 rows unnamed purchases (50.0% of 8 rows, -243.00 SAR).
+Category                  Count         Total  Merchant
+مشتريات نقاط البيع            1        -95.00  Al Jawharah Al Suwaid
+مشتريات إنترنت                1        -90.00  TKTAH
+مشتريات نقاط البيع            2        -58.00  GREENIA COMPANY
+
+Add a rule for the biggest of these to 'appsettings.json', then run '--recategorize'.
+Type a command and press Enter, e.g. '--to-excel statement.pdf' or '--to-db-all 3'.
+'help' repeats this message and 'exit' closes the window.
+
+> 

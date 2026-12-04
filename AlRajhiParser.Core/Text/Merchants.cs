@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace AlRajhiParser;
+namespace AlRajhiParser.Core.Text;
 
 /// <summary>
 /// The merchant behind a row, dug out of the statement note. The note is the cleanest field: it holds
@@ -8,7 +8,7 @@ namespace AlRajhiParser;
 /// City' for an internet payment and 'NAME/REFERENCE' for a transfer. The name is only used for
 /// reporting and drill-down, so the extraction is best effort and never fails.
 /// </summary>
-internal static class Merchants
+public static class Merchants
 {
     /// <summary>Placeholder for a row whose note carries no name at all.</summary>
     public const string Unknown = "(غير معروف)";

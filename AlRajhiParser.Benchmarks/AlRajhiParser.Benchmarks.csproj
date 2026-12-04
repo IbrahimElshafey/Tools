@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+	<TargetFramework>net8.0</TargetFramework>
+	<ImplicitUsings>enable</ImplicitUsings>
+	<Nullable>enable</Nullable>
+	<OutputType>Exe</OutputType>
+	<IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+	<PackageReference Include="BenchmarkDotNet" Version="0.15.2" />
+  </ItemGroup>
+
+	<ItemGroup>
+	<ProjectReference Include="..\AlRajhiParser.Core\AlRajhiParser.Core.csproj" />
+	</ItemGroup>
+
+	<!-- The sample statement and the category file, so a benchmark measures the shipped configuration. -->
+	<ItemGroup>
+	<None Include="..\AlRajhiParser\smaple.pdf" Link="smaple.pdf" CopyToOutputDirectory="PreserveNewest" />
+	<None Include="..\AlRajhiParser\appsettings.json" Link="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
+
+</Project>

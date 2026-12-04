@@ -2,11 +2,11 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace AlRajhiParser;
+namespace AlRajhiParser.Core.Text;
 
 // Amounts and dates are usually written in invariant form, but a statement can carry Arabic-Indic
 // digits or the Arabic separators (٬ thousands, ٫ decimal), so every token is normalised first.
-internal static class Numbers
+public static class Numbers
 {
     private static readonly Regex AmountRx = new(@"^-?\d[\d,]*\.\d{2}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex DateRx = new(@"^\d{4}/\d{2}/\d{2}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);

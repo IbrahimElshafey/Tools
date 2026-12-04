@@ -1,13 +1,13 @@
 using System.Text;
 
-namespace AlRajhiParser;
+namespace AlRajhiParser.Core.Text;
 
 /// <summary>
 /// Al Rajhi statements embed Arabic as visual-order presentation forms (glyph shapes)
 /// instead of logical-order letters. Text has to be reversed back and decomposed into
 /// base letters before it can be displayed or matched against keywords.
 /// </summary>
-internal static class ArabicText
+public static class ArabicText
 {
     public static string ToLogical(string text)
     {

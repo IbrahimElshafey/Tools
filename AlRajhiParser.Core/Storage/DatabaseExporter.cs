@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
+using AlRajhiParser.Core.Classification;
+using AlRajhiParser.Core.Text;
 using Microsoft.Data.Sqlite;
 
-namespace AlRajhiParser;
+namespace AlRajhiParser.Core.Storage;
 
 /// <summary>
 /// Saves the parsed rows to a SQLite database so they can be queried and aggregated with SQL. The
@@ -11,7 +13,7 @@ namespace AlRajhiParser;
 /// balance) makes a repeated run idempotent: a row that is already stored is refreshed in place
 /// instead of being inserted a second time.
 /// </summary>
-internal static class DatabaseExporter
+public static class DatabaseExporter
 {
     /// <summary>Derived columns added after the first schema; an older file gets them on open.</summary>
     private static readonly (string Column, string Definition)[] DerivedColumns =
@@ -242,7 +244,7 @@ internal static class DatabaseExporter
     /// Re-runs the classification over the rows already stored, so a rule change reaches the whole
     /// history without re-parsing a single PDF. Only the derived columns are rewritten.
     /// </summary>
-    public static DatabaseResult Recategorize(string path, CategoryClassifier classifier)
+    public static DatabaseResult Recategorize(string path, ICategoryClassifier classifier)
     {
         using var connection = Open(path);
         EnsureSchema(connection);
@@ -269,7 +271,7 @@ internal static class DatabaseExporter
             foreach (var row in rows)
             {
                 var classification = classifier.Classify(
-                    Classification.Text(row.Type, row.Note, row.Description), (decimal)row.Amount);
+                    CategoryMatch.Text(row.Type, row.Note, row.Description), (decimal)row.Amount);
                 var name = Merchants.Extract(row.Type, row.Note, row.Description);
 
                 if (classification.Category == row.Category
@@ -450,21 +452,3 @@ internal static class DatabaseExporter
         return null;
     }
 }
-
-internal sealed record DatabaseResult(int Inserted, int Updated, int Total);
-
-/// <summary>One row of the Transactions table, including the derived analytics columns.</summary>
-internal sealed record StoredTransaction(
-    long Id,
-    string Account,
-    string Date,
-    string Time,
-    string Type,
-    string Note,
-    string Description,
-    decimal Amount,
-    decimal Balance,
-    string Category,
-    string CategoryGroup,
-    string Flow,
-    string Merchant);

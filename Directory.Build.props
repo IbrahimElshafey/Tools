@@ -1,0 +1,18 @@
+<Project>
+
+  <!--
+	Shared build settings. The AlRajhiParser* projects are gated on the project name on purpose: the
+	sibling tools in this repository (File2Png, GitPngTool, JsonXmlDiff) keep their own configuration.
+  -->
+  <PropertyGroup Condition="$(MSBuildProjectName.StartsWith('AlRajhiParser'))">
+	<LangVersion>latest</LangVersion>
+	<Nullable>enable</Nullable>
+	<ImplicitUsings>enable</ImplicitUsings>
+	<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+	<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+	<AnalysisLevel>latest-recommended</AnalysisLevel>
+	<EnableNETAnalyzers>true</EnableNETAnalyzers>
+	<Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+</Project>

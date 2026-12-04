@@ -1,14 +1,14 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 
-namespace AlRajhiParser;
+namespace AlRajhiParser.Core.Reports;
 
 /// <summary>
 /// Runs the *.sql files in the Queries folder against the statement database. Every file is one
 /// SELECT, so its rows can be printed as they come back; a file whose name starts with 01_ is run as
 /// setup instead, which is where the views the other queries share are created.
 /// </summary>
-internal static class QueryRunner
+public static class QueryRunner
 {
     public const string FolderName = "Queries";
 
@@ -153,9 +153,3 @@ internal static class QueryRunner
         _ => value.ToString() ?? string.Empty,
     };
 }
-
-internal sealed record QueryResult(
-    string Name,
-    string Title,
-    IReadOnlyList<string> Columns,
-    IReadOnlyList<string[]> Rows);

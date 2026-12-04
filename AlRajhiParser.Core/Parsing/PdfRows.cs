@@ -1,13 +1,13 @@
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 
-namespace AlRajhiParser;
+namespace AlRajhiParser.Core.Parsing;
 
 /// <summary>
 /// The statement has no text lines: <see cref="Page.Text"/> returns the whole page as one blob.
 /// Words are therefore regrouped into visual rows using their vertical position.
 /// </summary>
-internal static class PdfRows
+public static class PdfRows
 {
     // Words of one row share a baseline; consecutive rows are at least ~5pt apart.
     private const double RowTolerance = 2.0;

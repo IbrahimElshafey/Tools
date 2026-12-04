@@ -6,10 +6,10 @@ using System.Runtime.Versioning;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
 
-namespace AlRajhiParser;
+namespace AlRajhiParser.Pdf;
 
 /// <summary>One wedge of a pie chart: what it is called, the money behind it and the colour it is drawn in.</summary>
-internal sealed record ReportSlice(string Label, decimal Value, Color Color);
+public sealed record ReportSlice(string Label, decimal Value, Color Color);
 
 /// <summary>
 /// A paged report surface that ends up as one PDF file.
@@ -20,7 +20,7 @@ internal sealed record ReportSlice(string Label, decimal Value, Color Color);
 /// text that cannot be selected for text that can be read - is the right way round.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class ReportCanvas : IDisposable
+public sealed class ReportCanvas : IDisposable
 {
     // A4 at 150 dpi: 21.0 x 29.7 cm.
     public const int PageWidth = 1240;
@@ -87,6 +87,12 @@ internal sealed class ReportCanvas : IDisposable
 
     /// <summary>The number of pages drawn so far.</summary>
     public int PageCount => _pages.Count;
+
+    /// <summary>
+    /// The stamp the PDF carries as its creation and modification date. It is the same instant the
+    /// report says it was generated at, so rendering one model twice writes the same file.
+    /// </summary>
+    public DateTime GeneratedAt { get; init; } = DateTime.Now;
 
     /// <summary>The colour a slice is drawn in, cycling through the palette.</summary>
     public static Color ColorAt(int index) => Palette[((index % Palette.Length) + Palette.Length) % Palette.Length];
@@ -361,6 +367,8 @@ internal sealed class ReportCanvas : IDisposable
             document.Info.Title = _englishTitle;
             document.Info.Subject = _subtitle;
             document.Info.Creator = "AlRajhiParser";
+            document.Info.CreationDate = GeneratedAt;
+            document.Info.ModificationDate = GeneratedAt;
 
             foreach (var page in _pages)
             {

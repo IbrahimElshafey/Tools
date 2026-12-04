@@ -1,0 +1,7 @@
+== Views shared by the reporting queries (run before them, never printed) ==
+(no rows)
+
+== Yearly summary by money flow ==
+Year	Income	Expenses	Refunds	Fees	Cash	Saved	Transferred	Unknown	Net	Kept	KeptPct
+2026		318.96					0.00		3681.04		
+

@@ -1,7 +1,8 @@
 using System.Globalization;
+using AlRajhiParser.Core.Classification;
 using ClosedXML.Excel;
 
-namespace AlRajhiParser;
+namespace AlRajhiParser.Core.Export;
 
 /// <summary>
 /// Writes the parsed rows to a workbook that mirrors the statement layout: the details cell is
@@ -11,7 +12,7 @@ namespace AlRajhiParser;
 /// a number: the side a movement does not use is written as 0 instead of staying empty, so a pivot
 /// table over the sheet shows 0 rather than '(blank)' and aggregates every row.
 /// </summary>
-internal static class ExcelExporter
+public static class ExcelExporter
 {
     private static readonly string[] Headers =
     [
