@@ -16,6 +16,12 @@ internal sealed class FakeClassifier : ICategoryClassifier
             ? new CategoryMatch("دخل", "دخل", Flows.Income)
             : new CategoryMatch("مصروف", "مصروف", Flows.Expense);
 
+    public IReadOnlyList<CategoryDefinition> Categories =>
+    [
+        new CategoryDefinition("مصروف", "مصروف", Flows.Expense),
+        new CategoryDefinition(ReviewCategory, "مصروف", Flows.Expense),
+    ];
+
     public bool IsFallback(string category) => false;
 
     public bool IsReview(string category) => category == ReviewCategory;

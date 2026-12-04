@@ -24,6 +24,12 @@ internal sealed class FakeDialogService : IDialogService
 
     public string? LastMessage { get; private set; }
 
+    /// <summary>What the category prompt answers; <c>null</c> is the user cancelling it.</summary>
+    public Func<string, IReadOnlyList<CategoryDefinition>, CategoryPick?>? Category { get; set; }
+
+    /// <summary>The detail line the category prompt was shown with.</summary>
+    public string? LastCategoryDetail { get; private set; }
+
     public IReadOnlyList<string> PickPdfFiles(string? startFolder) => PdfFiles;
 
     public string? PickFolder(string? startFolder) => Folder;
@@ -33,6 +39,12 @@ internal sealed class FakeDialogService : IDialogService
     public string? PickCategoryFile(string? startFolder) => CategoryFile;
 
     public string? PickSaveFile(string suggestedPath, string filter) => SaveFile;
+
+    public CategoryPick? PickCategory(string detail, string suggestedPattern, IReadOnlyList<CategoryDefinition> options)
+    {
+        LastCategoryDetail = detail;
+        return Category?.Invoke(suggestedPattern, options);
+    }
 
     public void ShowMessage(string title, string message) => LastMessage = message;
 

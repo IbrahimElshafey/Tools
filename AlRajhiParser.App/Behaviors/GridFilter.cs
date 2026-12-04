@@ -4,18 +4,20 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Globalization;
 using System.Reflection;
-using System.Text;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
+using AlRajhiParser.App.Controls;
 using AlRajhiParser.App.ViewModels;
 
 namespace AlRajhiParser.App.Behaviors;
 
 /// <summary>
-/// Gives a <see cref="DataGrid"/> a filter box under every column header, and one search box that looks
+/// Gives a <see cref="DataGrid"/> text and value filters in its column headers and one search box that looks
 /// through every column. The predicate is put on the grid's view, never on the bound list, so sorting and
 /// selection keep working and the view model's data is never rewritten. A page that pages its own rows can
 /// implement <see cref="IGridFilterHost"/> to have the filter reach every row instead of the current page.
@@ -86,15 +88,21 @@ public static class GridFilter
             {
                 box.Text = string.Empty;
             }
+
+            foreach (var button in state.Pickers.Values)
+            {
+                SetPickerState(button, false);
+            }
+
+            state.Filters.Clear();
+            state.Selections.Clear();
+            grid.SetCurrentValue(SearchTextProperty, string.Empty);
         }
         finally
         {
             state.Suppress = false;
         }
 
-        state.Filters.Clear();
-        state.Search = string.Empty;
-        grid.SetValue(SearchTextProperty, string.Empty);
         Apply(grid, state);
     }
 
@@ -123,7 +131,10 @@ public static class GridFilter
         }
 
         state.Search = (string?)e.NewValue ?? string.Empty;
-        Apply(grid, state);
+        if (!state.Suppress)
+        {
+            Apply(grid, state);
+        }
     }
 
     private static void Attach(DataGrid grid)
@@ -133,7 +144,7 @@ public static class GridFilter
             return;
         }
 
-        var state = new State();
+        var state = new State { Search = GetSearchText(grid) };
         grid.SetValue(StateProperty, state);
 
         state.ColumnsChanged = (_, _) => WrapColumns(grid, state);
@@ -190,6 +201,8 @@ public static class GridFilter
 
         state.Boxes.Clear();
         state.Filters.Clear();
+        state.Selections.Clear();
+        state.Pickers.Clear();
         state.Originals.Clear();
         state.Wrapped.Clear();
         grid.ClearValue(StateProperty);
@@ -198,9 +211,20 @@ public static class GridFilter
 
     private static void WrapColumns(DataGrid grid, State state)
     {
+        var filtersRemoved = false;
+        foreach (var column in state.Wrapped.Where(column => !grid.Columns.Contains(column)).ToArray())
+        {
+            column.Header = state.Originals[column];
+            state.Originals.Remove(column);
+            state.Wrapped.Remove(column);
+            state.Boxes.Remove(column);
+            state.Pickers.Remove(column);
+            filtersRemoved |= state.Filters.Remove(column) | state.Selections.Remove(column);
+        }
+
         foreach (var column in grid.Columns)
         {
-            if (column is null || !state.Wrapped.Add(column))
+            if (column is not DataGridBoundColumn { Binding: Binding } || !state.Wrapped.Add(column))
             {
                 continue;
             }
@@ -235,13 +259,99 @@ public static class GridFilter
                 new MouseButtonEventHandler((_, args) => args.Handled = true),
                 handledEventsToo: true);
 
-            var panel = new StackPanel { Orientation = Orientation.Vertical };
-            panel.Children.Add(new ContentPresenter { Content = original });
-            panel.Children.Add(box);
+            var picker = new Button
+            {
+                Padding = new Thickness(4, 0, 4, 0),
+                Margin = new Thickness(4, 0, 0, 0),
+                FontSize = 11,
+            };
+            SetPickerState(picker, false);
+            picker.Click += (_, e) =>
+            {
+                e.Handled = true;
+                OpenPicker(grid, state, column, picker);
+            };
 
+            var filters = new DockPanel();
+            DockPanel.SetDock(picker, Dock.Right);
+            filters.Children.Add(picker);
+            filters.Children.Add(new ContentPresenter { Content = original, VerticalAlignment = VerticalAlignment.Center });
+
+            var panel = new StackPanel();
+            panel.Children.Add(filters);
+            panel.Children.Add(box);
             state.Boxes[column] = box;
+            state.Pickers[column] = picker;
             column.Header = panel;
         }
+
+        if (filtersRemoved)
+        {
+            Apply(grid, state);
+        }
+    }
+
+    private static void SetPickerState(Button button, bool active)
+    {
+        button.Content = active ? "● ▾" : "▾";
+        var label = active ? "تصفية القيم نشطة" : "تصفية حسب القيم";
+        button.ToolTip = label;
+        AutomationProperties.SetName(button, label);
+    }
+
+    private static void OpenPicker(DataGrid grid, State state, DataGridColumn column, Button button)
+    {
+        var source = (grid.DataContext as IGridFilterHost)?.FilterRows ?? grid.ItemsSource;
+        var values = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (source is not null)
+        {
+            foreach (var item in source)
+            {
+                if (item is not null && TryRead(column, item, out _, out var shown))
+                {
+                    values.Add(shown);
+                }
+            }
+        }
+
+        var popup = new Popup
+        {
+            PlacementTarget = button,
+            Placement = PlacementMode.Bottom,
+            StaysOpen = false,
+            FlowDirection = button.FlowDirection,
+        };
+        var picker = new ColumnFilterPicker(
+            values.Order(StringComparer.CurrentCultureIgnoreCase),
+            state.Selections.GetValueOrDefault(column),
+            selected =>
+            {
+                popup.IsOpen = false;
+                button.Focus();
+                if (selected is null)
+                {
+                    state.Selections.Remove(column);
+                }
+                else
+                {
+                    state.Selections[column] = selected;
+                }
+
+                SetPickerState(button, selected is not null);
+                Apply(grid, state);
+            });
+        picker.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                popup.IsOpen = false;
+                button.Focus();
+            }
+        };
+        popup.Child = picker;
+        popup.Opened += (_, _) => picker.FocusSearch();
+        popup.IsOpen = true;
     }
 
     private static void Apply(DataGrid grid, State state, bool force = false)
@@ -251,13 +361,6 @@ public static class GridFilter
             return;
         }
 
-        var signature = Signature(state);
-        if (!force && signature == state.Applied)
-        {
-            return;
-        }
-
-        state.Applied = signature;
         state.Applying = true;
         try
         {
@@ -318,6 +421,14 @@ public static class GridFilter
             }
         }
 
+        foreach (var (column, selected) in state.Selections)
+        {
+            if (!TryRead(column, item, out _, out var shown) || !selected.Contains(shown))
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 
@@ -369,39 +480,25 @@ public static class GridFilter
     {
         var text = value?.ToString() ?? string.Empty;
 
-        if (binding.Converter is { } converter)
-        {
-            var converted = converter.Convert(value, typeof(string), binding.ConverterParameter, CultureInfo.CurrentCulture);
-            if (converted is string formatted && formatted.Length > 0)
-            {
-                text = formatted;
-            }
-        }
+        var culture = binding.ConverterCulture ?? CultureInfo.CurrentCulture;
+        var displayed = binding.Converter is { } converter
+            ? converter.Convert(value, typeof(string), binding.ConverterParameter, culture)
+            : value;
 
         if (!string.IsNullOrEmpty(binding.StringFormat))
         {
             try
             {
-                text = string.Format(CultureInfo.CurrentCulture, binding.StringFormat, text);
+                var format = binding.StringFormat.Contains('{') ? binding.StringFormat : "{0:" + binding.StringFormat + "}";
+                return string.Format(culture, format, displayed);
             }
             catch (FormatException)
             {
-                // A format meant for a number or a date: the plain text is the honest fallback.
+                // Use the converted value if the format is invalid.
             }
         }
 
-        return text;
-    }
-
-    private static string Signature(State state)
-    {
-        var builder = new StringBuilder(state.Search);
-        foreach (var (column, text) in state.Filters.OrderBy(pair => pair.Key.DisplayIndex))
-        {
-            builder.Append('\u0001').Append(text);
-        }
-
-        return builder.ToString();
+        return displayed?.ToString() ?? string.Empty;
     }
 
     private static int Count(IEnumerable source)
@@ -421,6 +518,10 @@ public static class GridFilter
 
         public Dictionary<DataGridColumn, TextBox> Boxes { get; } = [];
 
+        public Dictionary<DataGridColumn, HashSet<string>> Selections { get; } = [];
+
+        public Dictionary<DataGridColumn, Button> Pickers { get; } = [];
+
         public Dictionary<DataGridColumn, object?> Originals { get; } = [];
 
         public HashSet<DataGridColumn> Wrapped { get; } = [];
@@ -435,12 +536,12 @@ public static class GridFilter
 
         public string Search { get; set; } = string.Empty;
 
-        public string Applied { get; set; } = string.Empty;
-
         public bool Suppress { get; set; }
 
         public bool Applying { get; set; }
 
-        public bool HasFilters => Search.Trim().Length > 0 || Filters.Values.Any(text => text.Trim().Length > 0);
+        public bool HasFilters => Selections.Count > 0
+            || !string.IsNullOrWhiteSpace(Search)
+            || Filters.Values.Any(text => !string.IsNullOrWhiteSpace(text));
     }
 }

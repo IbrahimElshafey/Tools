@@ -77,11 +77,12 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         Savings = new SavingsPageViewModel();
         Abroad = new AbroadPageViewModel();
         Refunds = new RefundsPageViewModel();
-        Worklist = new WorklistPageViewModel(clipboard);
+        Worklist = new WorklistPageViewModel(clipboard, dialogs);
         Rows = new RowsPageViewModel(clipboard);
         Import = new ImportViewModel(parsers, store, dialogs, settings);
 
         Import.Saved += OnImported;
+        Worklist.Categorize += OnCategorize;
 
         Pages =
         [
@@ -94,7 +95,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             new NavigationItem("savings", "مدخرات", Savings),
             new NavigationItem("abroad", "خارجياً", Abroad),
             new NavigationItem("refunds", "المسترد", Refunds),
-            new NavigationItem("worklist", "قائمة العمل", Worklist),
+            new NavigationItem("worklist", "غير مصنف", Worklist),
             new NavigationItem("rows", "الحركات", Rows),
         ];
 
@@ -233,6 +234,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _classifier.Load(_settings.Current.CategoryPath);
         CategoryPath = _classifier.FilePath ?? string.Empty;
         RuleCount = _classifier.RuleCount;
+        RefreshCategories();
         Import.DatabasePath = DatabasePath;
 
         if (string.IsNullOrEmpty(DatabasePath))
@@ -331,6 +333,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         _settings.Save();
         CategoryPath = picked;
         RuleCount = _classifier.RuleCount;
+        RefreshCategories();
         ErrorMessage = string.Empty;
         StatusText = string.Create(CultureInfo.InvariantCulture, $"تم تحميل {RuleCount} قاعدة تصنيف.");
     }
@@ -356,6 +359,62 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
         catch (Exception exception)
             when (exception is SqliteException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            ErrorMessage = exception.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>
+    /// Turns the category the user picked into a rule, reloads the rules and re-runs them over the stored
+    /// rows, so the merchant leaves the work list without a rebuild.
+    /// </summary>
+    private async Task CategorizeAsync(CategorizeRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (_classifier.FilePath is not { Length: > 0 } path || _classifier.Current is not { } classifier)
+        {
+            _dialogs.ShowMessage("تصنيف", "لم يتم تحميل قواعد التصنيف - اختر ملف تصنيف أولاً.");
+            return;
+        }
+
+        var definition = classifier.Categories.FirstOrDefault(
+            category => string.Equals(category.Name, request.Pick.Category, StringComparison.Ordinal));
+
+        IsBusy = true;
+        try
+        {
+            CategoryRuleWriter.AddRule(
+                path,
+                request.Pick.Category,
+                request.Pick.Pattern,
+                definition?.Group,
+                definition?.Flow);
+
+            if (!_classifier.Load(path))
+            {
+                ErrorMessage = _classifier.Warnings.Count > 0
+                    ? _classifier.Warnings[0]
+                    : "تعذرت قراءة ملف التصنيف بعد إضافة القاعدة.";
+                return;
+            }
+
+            RuleCount = _classifier.RuleCount;
+            RefreshCategories();
+            ErrorMessage = string.Empty;
+
+            await ReclassifyAsync().ConfigureAwait(true);
+
+            StatusText = string.Create(
+                CultureInfo.InvariantCulture,
+                $"'{request.Row.Merchant}' أصبح '{request.Pick.Category}' - القواعد الآن {RuleCount:N0}.");
+        }
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException or InvalidDataException or SqliteException)
         {
             ErrorMessage = exception.Message;
         }
@@ -445,6 +504,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
             page.DrillDown -= OnDrillDown;
         }
 
+        Worklist.Categorize -= OnCategorize;
         Import.Saved -= OnImported;
         Import.Dispose();
     }
@@ -683,6 +743,11 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasLastImport));
         _ = LoadDatabaseAsync();
     }
+
+    /// <summary>Hands the work list the categories the rules in force name, for the categorize prompt.</summary>
+    private void RefreshCategories() => Worklist.Categories = _classifier.Current?.Categories ?? [];
+
+    private void OnCategorize(object? sender, CategorizeRequest request) => _ = CategorizeAsync(request);
 
     partial void OnSelectedNavigationChanged(NavigationItem? value)
     {

@@ -2,6 +2,7 @@ using System.Globalization;
 using AlRajhiParser.App.Charts;
 using AlRajhiParser.App.Services;
 using AlRajhiParser.Core;
+using AlRajhiParser.Core.Classification;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using OxyPlot;
@@ -34,6 +35,9 @@ public sealed record MerchantRow(string Merchant, int Count, decimal Total, stri
 
 /// <summary>A worklist entry as the grid shows it.</summary>
 public sealed record WorkRow(string Category, string Merchant, int Count, decimal Total);
+
+/// <summary>Raised when the user names a merchant, so the shell can write the rule and reclassify.</summary>
+public sealed record CategorizeRequest(WorkRow Row, CategoryPick Pick);
 
 /// <summary>Formats the figures the pages show, the same way on every page.</summary>
 public static class Figures
@@ -717,15 +721,27 @@ public sealed partial class RefundsPageViewModel : ReportPageViewModel
 /// <summary>What still needs naming, and how much of the spending it accounts for.</summary>
 public sealed partial class WorklistPageViewModel : ReportPageViewModel
 {
+    /// <summary>How many entries the chart draws; the grid still lists them all.</summary>
+    private const int ChartSlices = 12;
+
     private readonly Dictionary<string, WorkItem> _itemsByLabel = new(StringComparer.Ordinal);
     private readonly IClipboardService _clipboard;
+    private readonly IDialogService _dialogs;
 
-    public WorklistPageViewModel(IClipboardService clipboard)
-        : base("worklist", "قائمة العمل", "فئات وتجار ما زالوا بحاجة إلى قاعدة.")
+    public WorklistPageViewModel(IClipboardService clipboard, IDialogService dialogs)
+        : base("worklist", "غير مصنف", "فئات وتجار ما زالوا بحاجة إلى قاعدة.")
     {
         ArgumentNullException.ThrowIfNull(clipboard);
+        ArgumentNullException.ThrowIfNull(dialogs);
         _clipboard = clipboard;
+        _dialogs = dialogs;
     }
+
+    /// <summary>The categories the prompt offers, read from the rules in force.</summary>
+    public IReadOnlyList<CategoryDefinition> Categories { get; set; } = [];
+
+    /// <summary>Raised when the user picks a category for a row; the shell writes the rule.</summary>
+    public event EventHandler<CategorizeRequest>? Categorize;
 
     [ObservableProperty]
     private PlotModel? _workChart;
@@ -754,9 +770,11 @@ public sealed partial class WorklistPageViewModel : ReportPageViewModel
             _itemsByLabel[label] = item;
             rows.Add(new WorkRow(item.Category, item.Merchant, item.Count, item.Total));
 
-            if (slices.Count < 12)
+            // A debit is stored as a negative amount and the value axis starts at zero, so the bar is drawn
+            // to the size of the money that moved rather than to its sign.
+            if (slices.Count < ChartSlices && item.Total != 0)
             {
-                slices.Add(new ChartSlice(label, item.Total));
+                slices.Add(new ChartSlice(label, Math.Abs(item.Total)));
             }
         }
 
@@ -785,6 +803,50 @@ public sealed partial class WorklistPageViewModel : ReportPageViewModel
 
     protected override DrillDownRequest? Describe(object? row)
         => row is WorkRow item ? new DrillDownRequest(Category: item.Category, Merchant: item.Merchant) : null;
+
+    /// <summary>
+    /// Every row here still needs a name, so picking one is the moment to give it: the prompt shows the merchant
+    /// and the money behind it, and the shell turns the answer into a rule.
+    /// </summary>
+    protected override void OnRowSelected(object? row) => PromptForCategory(row as WorkRow);
+
+    /// <summary>Asks again for the row that is already selected, for when the prompt was cancelled.</summary>
+    [RelayCommand]
+    private void CategorizeSelected() => PromptForCategory(SelectedRow as WorkRow);
+
+    private void PromptForCategory(WorkRow? work)
+    {
+        if (work is null)
+        {
+            return;
+        }
+
+        // A rule copies the flow of the category it names, and a debit is spending while a credit is income,
+        // so the other side's categories are not offered: they would file the merchant under the wrong flow.
+        var flow = work.Total < 0 ? Flows.Expense : Flows.Income;
+        var options = Categories
+            .Where(category => string.Equals(category.Flow, flow, StringComparison.Ordinal))
+            .ToArray();
+
+        if (options.Length == 0)
+        {
+            options = [.. Categories];
+        }
+
+        if (options.Length == 0)
+        {
+            return;
+        }
+
+        var detail = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{work.Merchant} · {work.Category} · {Figures.Count(work.Count)} حركة · {Figures.Money(Math.Abs(work.Total))}");
+
+        if (_dialogs.PickCategory(detail, work.Merchant, options) is { } pick)
+        {
+            Categorize?.Invoke(this, new CategorizeRequest(work, pick));
+        }
+    }
 
     [RelayCommand]
     private void DrillWork(ChartSelection? selection)

@@ -1,3 +1,5 @@
+using System.Collections;
+
 namespace AlRajhiParser.App.ViewModels;
 
 /// <summary>
@@ -6,6 +8,9 @@ namespace AlRajhiParser.App.ViewModels;
 /// </summary>
 public interface IGridFilterHost
 {
+    /// <summary>All rows available to the grid before column filtering and paging.</summary>
+    IEnumerable FilterRows { get; }
+
     /// <summary>Keeps the rows the predicate accepts; <c>null</c> shows them all again.</summary>
     void SetRowFilter(Predicate<object?>? filter);
 }

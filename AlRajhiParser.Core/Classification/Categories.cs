@@ -29,6 +29,7 @@ public sealed class CategoryClassifier : ICategoryClassifier
     private readonly string[] _placeholders;
     private readonly string[] _review;
     private readonly string[] _internalAccounts;
+    private readonly CategoryDefinition[] _categories;
 
     private CategoryClassifier(
         Rule[] rules,
@@ -50,6 +51,7 @@ public sealed class CategoryClassifier : ICategoryClassifier
         _placeholders = placeholders;
         _review = review;
         _internalAccounts = internalAccounts;
+        _categories = Describe(rules, placeholders);
     }
 
     /// <summary>Category for a credit (money in) that matches no rule.</summary>
@@ -64,6 +66,9 @@ public sealed class CategoryClassifier : ICategoryClassifier
         : $"{CreditFallback} / {DebitFallback}";
 
     public int RuleCount => _rules.Length;
+
+    /// <inheritdoc />
+    public IReadOnlyList<CategoryDefinition> Categories => _categories;
 
     /// <summary>Categories whose transactions are left out of the output.</summary>
     public IReadOnlyList<string> CategoryExclusions => _categoryExclusions;
@@ -161,6 +166,30 @@ public sealed class CategoryClassifier : ICategoryClassifier
 
     private static string DefaultFlow(MovementSide side)
         => side == MovementSide.Credit ? Flows.Income : Flows.Expense;
+
+    /// <summary>
+    /// One entry per category name, in the order the rules are checked. A channel placeholder names no
+    /// purchase, so it is not offered as a category a new rule could name.
+    /// </summary>
+    private static CategoryDefinition[] Describe(Rule[] rules, string[] placeholders)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var categories = new List<CategoryDefinition>(rules.Length);
+        foreach (var rule in rules)
+        {
+            if (placeholders.Contains(rule.Name, StringComparer.OrdinalIgnoreCase) || !seen.Add(rule.Name))
+            {
+                continue;
+            }
+
+            categories.Add(new CategoryDefinition(
+                rule.Name,
+                rule.Group,
+                rule.Flow ?? DefaultFlow(rule.Side ?? MovementSide.Debit)));
+        }
+
+        return [.. categories];
+    }
 
     private static MovementSide SideOf(decimal amount) => amount >= 0 ? MovementSide.Credit : MovementSide.Debit;
 

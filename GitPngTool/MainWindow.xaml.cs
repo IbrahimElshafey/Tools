@@ -1,3 +1,4 @@
+using GitPngTool.Behaviors;
 using GitPngTool.Models;
 using GitPngTool.Services;
 using Microsoft.Win32;
@@ -55,6 +56,12 @@ public partial class MainWindow : Window
         {
             SetLoading(false);
         }
+    }
+
+    private void BtnClearCommitFilter_Click(object sender, RoutedEventArgs e)
+    {
+        TxtCommitSearch.Text = string.Empty;
+        GridFilter.Clear(DgCommits);
     }
 
     private async void BtnProcessEncode_Click(object sender, RoutedEventArgs e)

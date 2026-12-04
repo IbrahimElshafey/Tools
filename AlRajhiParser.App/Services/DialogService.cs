@@ -1,7 +1,14 @@
 using System.IO;
 using System.Windows;
+using AlRajhiParser.App.Views;
+using AlRajhiParser.Core;
 
 namespace AlRajhiParser.App.Services;
+
+/// <summary>What the user picked in the category prompt.</summary>
+/// <param name="Category">The category the merchant belongs to.</param>
+/// <param name="Pattern">The text a new rule should match, trimmed.</param>
+public sealed record CategoryPick(string Category, string Pattern);
 
 /// <summary>The dialogs the view models need, kept behind an interface so they can be faked.</summary>
 public interface IDialogService
@@ -15,6 +22,12 @@ public interface IDialogService
     string? PickCategoryFile(string? startFolder);
 
     string? PickSaveFile(string suggestedPath, string filter);
+
+    /// <summary>
+    /// Asks which category a merchant belongs to, showing <paramref name="detail"/> above a text box and a
+    /// category drop-down. Returns <c>null</c> when the user cancels.
+    /// </summary>
+    CategoryPick? PickCategory(string detail, string suggestedPattern, IReadOnlyList<CategoryDefinition> options);
 
     void ShowMessage(string title, string message);
 
@@ -92,6 +105,18 @@ public sealed class DialogService : IDialogService
         }
 
         return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    public CategoryPick? PickCategory(string detail, string suggestedPattern, IReadOnlyList<CategoryDefinition> options)
+    {
+        var dialog = new CategorizeDialog(detail, suggestedPattern, options);
+        var owner = Application.Current?.MainWindow;
+        if (owner is { IsLoaded: true })
+        {
+            dialog.Owner = owner;
+        }
+
+        return dialog.ShowDialog() == true ? dialog.Pick : null;
     }
 
     public void ShowMessage(string title, string message)

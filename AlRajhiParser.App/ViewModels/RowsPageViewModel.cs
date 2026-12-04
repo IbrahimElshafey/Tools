@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Globalization;
 using System.Text;
 using AlRajhiParser.App.Services;
@@ -20,6 +21,8 @@ public sealed partial class RowsPageViewModel : ReportPageViewModel, IGridFilter
     private IReadOnlyList<StoredTransaction> _rows = [];
     private IReadOnlyList<StoredTransaction> _filtered = [];
     private Predicate<object?>? _gridFilter;
+
+    IEnumerable IGridFilterHost.FilterRows => _rows;
 
     public RowsPageViewModel(IClipboardService clipboard)
         : base("rows", "الحركات", "كل حركة مخزنة، صفحة واحدة في كل مرة.")

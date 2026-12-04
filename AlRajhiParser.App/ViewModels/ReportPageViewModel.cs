@@ -111,4 +111,14 @@ public abstract partial class ReportPageViewModel : ObservableObject
             RequestDrillDown(request);
         }
     }
+
+    partial void OnSelectedRowChanged(object? value) => OnRowSelected(value);
+
+    /// <summary>
+    /// Lets a page react to a row being picked without taking the selection over itself. Pages that care
+    /// only about double-clicks leave this alone.
+    /// </summary>
+    protected virtual void OnRowSelected(object? row)
+    {
+    }
 }

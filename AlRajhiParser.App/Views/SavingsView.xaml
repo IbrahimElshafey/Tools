@@ -1,8 +1,7 @@
 <UserControl x:Class="AlRajhiParser.App.Views.SavingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="clr-namespace:AlRajhiParser.App.Controls"
-             xmlns:behaviors="clr-namespace:AlRajhiParser.App.Behaviors">
+             xmlns:controls="clr-namespace:AlRajhiParser.App.Controls">
   <controls:PageLayout>
     <Grid>
       <Grid.RowDefinitions>
@@ -56,24 +55,18 @@
               <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleText}" Text="المدخرات" />
-            <DockPanel Grid.Row="1">
-              <controls:GridFilterBar DockPanel.Dock="Top"
-                                      Margin="0,0,0,6"
-                                      Target="{Binding ElementName=SavingsGrid}" />
-              <DataGrid x:Name="SavingsGrid"
-                        Style="{StaticResource AppDataGrid}"
-                        ItemsSource="{Binding SavingsRows}"
-                        SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
-                        behaviors:RowActivation.Command="{Binding DrillRowCommand}"
-                        behaviors:GridFilter.IsEnabled="True">
-                <DataGrid.Columns>
-                  <DataGridTextColumn Header="الشهر" Width="*" Binding="{Binding Month}" />
-                  <DataGridTextColumn Header="أُدخل" Width="Auto" Binding="{Binding In, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
-                  <DataGridTextColumn Header="أُخذ" Width="Auto" Binding="{Binding Out, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
-                  <DataGridTextColumn Header="الصافي" Width="Auto" Binding="{Binding Net, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
-                </DataGrid.Columns>
-              </DataGrid>
-            </DockPanel>
+            <controls:RichDataGrid Grid.Row="1"
+                                   x:Name="SavingsGrid"
+                                   ItemsSource="{Binding SavingsRows}"
+                                   SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                                   RowActivationCommand="{Binding DrillRowCommand}">
+              <controls:RichDataGrid.Columns>
+                <DataGridTextColumn Header="الشهر" Width="*" Binding="{Binding Month}" />
+                <DataGridTextColumn Header="أُدخل" Width="Auto" Binding="{Binding In, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="أُخذ" Width="Auto" Binding="{Binding Out, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="الصافي" Width="Auto" Binding="{Binding Net, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+              </controls:RichDataGrid.Columns>
+            </controls:RichDataGrid>
           </Grid>
         </Border>
 
@@ -84,24 +77,18 @@
               <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleText}" Text="بين الحسابات" />
-            <DockPanel Grid.Row="1">
-              <controls:GridFilterBar DockPanel.Dock="Top"
-                                      Margin="0,0,0,6"
-                                      Target="{Binding ElementName=TransferGrid}" />
-              <DataGrid x:Name="TransferGrid"
-                        Style="{StaticResource AppDataGrid}"
-                        ItemsSource="{Binding TransferRows}"
-                        SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
-                        behaviors:RowActivation.Command="{Binding DrillRowCommand}"
-                        behaviors:GridFilter.IsEnabled="True">
-                <DataGrid.Columns>
-                  <DataGridTextColumn Header="الشهر" Width="*" Binding="{Binding Month}" />
-                  <DataGridTextColumn Header="خارج" Width="Auto" Binding="{Binding Out, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
-                  <DataGridTextColumn Header="داخل" Width="Auto" Binding="{Binding In, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
-                  <DataGridTextColumn Header="الصافي" Width="Auto" Binding="{Binding Net, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
-                </DataGrid.Columns>
-              </DataGrid>
-            </DockPanel>
+            <controls:RichDataGrid Grid.Row="1"
+                                   x:Name="TransferGrid"
+                                   ItemsSource="{Binding TransferRows}"
+                                   SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                                   RowActivationCommand="{Binding DrillRowCommand}">
+              <controls:RichDataGrid.Columns>
+                <DataGridTextColumn Header="الشهر" Width="*" Binding="{Binding Month}" />
+                <DataGridTextColumn Header="خارج" Width="Auto" Binding="{Binding Out, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="داخل" Width="Auto" Binding="{Binding In, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="الصافي" Width="Auto" Binding="{Binding Net, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+              </controls:RichDataGrid.Columns>
+            </controls:RichDataGrid>
           </Grid>
         </Border>
       </Grid>
