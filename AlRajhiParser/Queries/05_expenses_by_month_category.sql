@@ -1,7 +1,7 @@
 -- Expenses per month and category: the main spending report
 --
 -- One line per month and category, biggest months first. Uncategorized rows are left out on purpose
--- (they are counted by 11_uncategorized_by_month.sql), so the totals here only cover money a rule
+-- (they are counted by 03_uncategorized_by_month.sql), so the totals here only cover money a rule
 -- actually named.
 
 SELECT

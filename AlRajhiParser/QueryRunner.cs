@@ -5,7 +5,7 @@ namespace AlRajhiParser;
 
 /// <summary>
 /// Runs the *.sql files in the Queries folder against the statement database. Every file is one
-/// SELECT, so its rows can be printed as they come back; a file whose name starts with 00_ is run as
+/// SELECT, so its rows can be printed as they come back; a file whose name starts with 01_ is run as
 /// setup instead, which is where the views the other queries share are created.
 /// </summary>
 internal static class QueryRunner
@@ -13,7 +13,7 @@ internal static class QueryRunner
     public const string FolderName = "Queries";
 
     /// <summary>Queries that are executed for their effect instead of being printed.</summary>
-    private const string SetupPrefix = "00_";
+    private const string SetupPrefix = "01_";
 
     /// <summary>Queries in the folder, current directory first so a local copy wins.</summary>
     public static IReadOnlyList<string> Locate()
@@ -37,7 +37,7 @@ internal static class QueryRunner
 
     /// <summary>
     /// The queries to run: all of them when no name was given, otherwise every file whose name
-    /// contains one of the requested words. '00_' setup files are always included.
+    /// contains one of the requested words. '01_' setup files are always included.
     /// </summary>
     public static IReadOnlyList<string> Select(IReadOnlyList<string> queries, IReadOnlyList<string> requested)
     {
