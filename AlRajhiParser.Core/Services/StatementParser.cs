@@ -259,16 +259,13 @@ public sealed class StatementParser : IStatementParser
     // The balance column makes a transaction unique: two real movements never leave the same balance.
     private static (List<Transaction> Unique, int Skipped) Deduplicate(IEnumerable<Transaction> source)
     {
-        var seen = new HashSet<(string, string, string, string, decimal, decimal)>();
+        var seen = new HashSet<TransactionKey>();
         var unique = new List<Transaction>();
         var skipped = 0;
 
         foreach (var transaction in source)
         {
-            var key = (transaction.Account, transaction.Date, transaction.Details.Time,
-                transaction.Details.Note, transaction.Amount, transaction.Balance);
-
-            if (seen.Add(key)) unique.Add(transaction);
+            if (seen.Add(TransactionKey.Of(transaction))) unique.Add(transaction);
             else skipped++;
         }
 

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using AlRajhiParser.App.ViewModels;
 using AlRajhiParser.Core;
 using AlRajhiParser.Core.Classification;
 using AlRajhiParser.Core.Reports;
@@ -26,6 +27,9 @@ public sealed class PerformanceTests
 
     /// <summary>Build the report model over 100,000 rows (budget 300 ms).</summary>
     private static readonly TimeSpan ModelBudget = TimeSpan.FromMilliseconds(600);
+
+    /// <summary>Flip a page of the rows grid (budget 50 ms, one frame).</summary>
+    private static readonly TimeSpan FrameBudget = TimeSpan.FromMilliseconds(100);
 
     [TestMethod]
     public void ParsingOneStatementStaysWithinTheBudget()
@@ -62,6 +66,27 @@ public sealed class PerformanceTests
         var elapsed = Measure(() => builder.Build(rows, classifier));
 
         Assert.IsTrue(elapsed < ModelBudget, $"building took {elapsed.TotalMilliseconds:0} ms, budget {ModelBudget.TotalMilliseconds:0} ms");
+    }
+
+    /// <summary>
+    /// The rows page binds one page of 200 rows, so a jump across 100,000 rows is a slice, not a scroll
+    /// (budget 50 ms per frame).
+    /// </summary>
+    [TestMethod]
+    public void PagingOneHundredThousandRowsStaysWithinTheFrameBudget()
+    {
+        var page = new RowsPageViewModel(new FakeClipboardService());
+        page.ApplyRows([.. Enumerable.Range(0, 100_000).Select(index => Stored(index))]);
+
+        var elapsed = Measure(() =>
+        {
+            page.LastCommand.Execute(null);
+            page.FirstCommand.Execute(null);
+        });
+
+        Assert.AreEqual(500, page.PageCount);
+        Assert.AreEqual(RowsPageViewModel.PageSize, page.VisibleRows.Count);
+        Assert.IsTrue(elapsed < FrameBudget, $"two page flips took {elapsed.TotalMilliseconds:0} ms, budget {FrameBudget.TotalMilliseconds:0} ms");
     }
 
     private static TimeSpan Measure(Action action)

@@ -166,11 +166,43 @@ settings file is ignored (logged) and defaults are used — never a crash on lau
 
 ## Acceptance criteria
 
-- [ ] Drag 5 PDFs onto the drop zone → all 5 appear → Parse → rows counted → Save → DB row count grows by the expected amount.
-- [ ] Drop the same 5 again → `0 new`, row count unchanged.
-- [ ] Drag a folder → expands to its PDFs; *Include subfolders* respected.
-- [ ] *Newest N = 3* parses only the 3 newest.
-- [ ] Cancel mid-parse leaves the DB untouched and the app responsive.
-- [ ] A corrupt PDF shows `Failed` with a reason; the other files still parse.
-- [ ] No UI-thread block longer than 50 ms (instrumented in Debug).
-- [ ] Window size/position and last page restored on restart.
+- [x] Drag 5 PDFs onto the drop zone → all 5 appear → Parse → rows counted → Save → DB row count grows by the expected amount.
+      Covered by `ImportIntegrationTests.ImportingFiveCopiesOfAStatementWritesEachRowOnce` (five copies of
+      `smaple.pdf` through the real parser and the real SQLite store); only the mouse-drop gesture itself is
+      UI-only.
+- [x] Drop the same 5 again → `0 new`, row count unchanged. Same test; `StoreTests` proves the upsert.
+- [x] Drag a folder → expands to its PDFs; *Include subfolders* respected. `StatementFiles.Scan` is what the
+      drop zone and **Parse folder…** both call (`ParserFolderTests`).
+- [x] *Newest N = 3* parses only the 3 newest. `ParserFolderTests.ScanKeepsOnlyTheNewestStatements`; the spinner
+      is bound to `ImportViewModel.NewestCount`.
+- [x] Cancel mid-parse leaves the DB untouched and the app responsive.
+      `ViewModelTests.CancellingAParseLeavesTheDatabaseUntouched` — the fake store records zero saves.
+- [x] A corrupt PDF shows `Failed` with a reason; the other files still parse.
+      `ViewModelTests.AddPathsReportsARenamedTextFileInsteadOfFailing`, `ParserWarningTests`.
+- [ ] No UI-thread block longer than 50 ms (instrumented in Debug). The parse runs in `Task.Run` and the model
+      is built off the UI thread, but nothing measures the frame time yet.
+- [x] Window size/position and last page restored on restart. `SettingsService` round-trip
+      (`ViewModelTests.SettingsRoundTripAnUnsetWindowPosition`) and a smoke run that reopened on the page the
+      previous session left.
+
+## What was built
+
+| Plan item | Where it lives |
+|---|---|
+| Shell: nav rail, command bar, status strip, content host | `Views/ShellWindow.xaml`, `ViewModels/ShellViewModel.cs` |
+| Import page: drop zone, add/parse-folder, preview grid, warnings panel | `Views/ImportView.xaml`, `ViewModels/ImportViewModel.cs` |
+| Settings (debounced, crash-proof, `%LOCALAPPDATA%\AlRajhiParser\settings.json`) | `Services/SettingsService.cs` |
+| Dialogs, clipboard, rules, model factory, parser factory | `Services/` (`IDialogService`, `IClipboardService`, `ClassifierService`, `IReportModelFactory`, `IStatementParserFactory`) |
+| Palette and styles | `Themes/Palette.xaml`, `Themes/Styles.xaml` (one file each instead of `Colors.xaml` + `Controls.xaml`) |
+| Shared page chrome (title, subtitle, KPI cards, empty state) | `Controls/PageLayout.cs` + the implicit `PageLayout` template in `Styles.xaml` |
+| Filter bar | `Controls/FilterBar.xaml` |
+
+Deviations from the sketch above:
+
+- `ApplicationIcon`/`Assets/app.ico` was dropped: there is no icon asset in the repository, and inventing one
+  is not this phase's job. `ApplicationManifest` (`app.manifest`) is set instead for per-monitor DPI.
+- `WindowBounds` is nested under `"Window"` in `settings.json`, and an unsaved position is written as `"NaN"`
+  (`JsonNumberHandling.AllowNamedFloatingPointLiterals`). Without that the debounced writer threw on the
+  timer thread and took the process down on a first run — found by `ViewModelTests`.
+- `ImportViewModel` never computes a total: it hands `ParseResult.Transactions` to `IStatementStore`, which
+  reports `DatabaseResult`, and the status strip shows that.

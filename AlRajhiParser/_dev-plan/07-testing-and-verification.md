@@ -39,7 +39,8 @@
 | `QueryRunnerTests` | `00_views` setup, selection by keyword, `all` |
 | `CliParityTests` | Baseline snapshots from Phase 0 still match (text + exit codes) |
 | `PerformanceTests` | Budgets from `06`, `[TestCategory("Performance")]` |
-| `ViewModelTests` | Import state machine, cancel, auto-save, filter debounce (fake store) |
+| `ViewModelTests` | Import state machine, cancel, auto-save, the paged rows grid and its detail panel, filter debounce, drill-down and Back, empty states, settings round-trip |
+| `ImportIntegrationTests` | Five copies of `smaple.pdf` through the real parser and the real SQLite store: each row written once, a re-import reports `0 new` |
 | `HtmlRendererTests` | Every figure in the HTML matches the model; HTML-encoded merchant names; size cap |
 
 ## Rules
@@ -56,7 +57,10 @@
 
 ## Verification loop per phase
 
-1. `dotnet build -warnaserror` — zero warnings.
+1. `dotnet build -warnaserror` — zero warnings. The whole solution trips on `GitPngTool`'s `NU1510`
+   (`System.Drawing.Common` is now supplied by the SDK); that project predates the parser work, so build the
+   `AlRajhiParser*` projects instead: `dotnet build AlRajhiParser.Tests\AlRajhiParser.Tests.csproj -warnaserror`
+   pulls in Core, Pdf and App.
 2. `dotnet test --filter TestCategory!=Performance` — green.
 3. Phase 0 only: run the CLI parity gate from `02-phase-0-core-extraction.md`.
 4. Phase 1: manual checklist below on the real database.

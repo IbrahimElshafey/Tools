@@ -1,0 +1,17 @@
+<UserControl x:Class="AlRajhiParser.App.Controls.ChartHost"
+             x:Name="Root"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:oxy="http://oxyplot.org/wpf"
+             FlowDirection="LeftToRight">
+    <Grid>
+        <oxy:PlotView x:Name="View" Background="Transparent" BorderThickness="0" />
+        <TextBlock x:Name="Placeholder"
+                   Style="{StaticResource MutedText}"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   TextAlignment="Center"
+                   Text="لا توجد بيانات لهذا الرسم."
+                   Visibility="Collapsed" />
+    </Grid>
+</UserControl>

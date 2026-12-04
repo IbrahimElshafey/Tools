@@ -18,6 +18,7 @@
 	<ProjectReference Include="..\AlRajhiParser.Core\AlRajhiParser.Core.csproj" />
 	<ProjectReference Include="..\AlRajhiParser.Pdf\AlRajhiParser.Pdf.csproj" />
 	<ProjectReference Include="..\AlRajhiParser\AlRajhiParser.csproj" />
+	<ProjectReference Include="..\AlRajhiParser.App\AlRajhiParser.App.csproj" />
   </ItemGroup>
 
   <ItemGroup>

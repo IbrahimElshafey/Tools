@@ -1,0 +1,51 @@
+<UserControl x:Class="AlRajhiParser.App.Views.MonthlyView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:AlRajhiParser.App.Controls"
+             xmlns:behaviors="clr-namespace:AlRajhiParser.App.Behaviors">
+  <controls:PageLayout>
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="1.2*" />
+        <RowDefinition Height="0.8*" />
+      </Grid.RowDefinitions>
+
+      <Border Grid.Row="0" Style="{StaticResource Card}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleText}" Text="الأشهر × المجموعات" />
+          <controls:ChartHost Grid.Row="1"
+                              Model="{Binding MatrixChart}"
+                              SelectionCommand="{Binding DrillCellCommand}" />
+          <TextBlock Grid.Row="2"
+                     Style="{StaticResource NoteText}"
+                     Text="{Binding Note}"
+                     Visibility="{Binding Note, Converter={StaticResource Show}}" />
+        </Grid>
+      </Border>
+
+      <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,10,0,0">
+        <DockPanel>
+          <controls:GridFilterBar DockPanel.Dock="Top"
+                                  Margin="0,0,0,6"
+                                  Target="{Binding ElementName=MonthGrid}" />
+          <DataGrid x:Name="MonthGrid" Style="{StaticResource AppDataGrid}"
+                    ItemsSource="{Binding MonthRows}"
+                    SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                    behaviors:RowActivation.Command="{Binding DrillRowCommand}"
+                    behaviors:GridFilter.IsEnabled="True">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="الشهر" Width="*" Binding="{Binding Month}" />
+              <DataGridTextColumn Header="الإجمالي" Width="Auto" Binding="{Binding Total, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+              <DataGridTextColumn Header="الحصة" Width="Auto" Binding="{Binding Share, Converter={StaticResource Percent}}" ElementStyle="{StaticResource NumberCell}" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </controls:PageLayout>
+</UserControl>

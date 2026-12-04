@@ -1,0 +1,48 @@
+<UserControl x:Class="AlRajhiParser.App.Views.RefundsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:AlRajhiParser.App.Controls"
+             xmlns:behaviors="clr-namespace:AlRajhiParser.App.Behaviors">
+  <controls:PageLayout>
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="1.1*" />
+        <RowDefinition Height="0.9*" />
+      </Grid.RowDefinitions>
+
+      <Border Grid.Row="0" Style="{StaticResource Card}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleText}" Text="المدفوع والمسترد" />
+          <controls:ChartHost Grid.Row="1"
+                              Model="{Binding PairChart}"
+                              SelectionCommand="{Binding DrillPairCommand}" />
+        </Grid>
+      </Border>
+
+      <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,10,0,0">
+        <DockPanel>
+          <controls:GridFilterBar DockPanel.Dock="Top"
+                                  Margin="0,0,0,6"
+                                  Target="{Binding ElementName=PairGrid}" />
+          <DataGrid x:Name="PairGrid" Style="{StaticResource AppDataGrid}"
+                    ItemsSource="{Binding PairRows}"
+                    SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                    behaviors:RowActivation.Command="{Binding DrillRowCommand}"
+                    behaviors:GridFilter.IsEnabled="True">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="المجموعة" Width="*" Binding="{Binding Group}" />
+              <DataGridTextColumn Header="مدفوع" Width="Auto" Binding="{Binding Paid, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+              <DataGridTextColumn Header="مسترد" Width="Auto" Binding="{Binding Back, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+              <DataGridTextColumn Header="حركات خارجة" Width="Auto" Binding="{Binding OutRows, Converter={StaticResource Money}, ConverterParameter=N0}" ElementStyle="{StaticResource NumberCell}" />
+              <DataGridTextColumn Header="حركات داخلة" Width="Auto" Binding="{Binding InRows, Converter={StaticResource Money}, ConverterParameter=N0}" ElementStyle="{StaticResource NumberCell}" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </controls:PageLayout>
+</UserControl>

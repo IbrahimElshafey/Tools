@@ -1,0 +1,56 @@
+<UserControl x:Class="AlRajhiParser.App.Views.OverviewView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:AlRajhiParser.App.Controls"
+             xmlns:behaviors="clr-namespace:AlRajhiParser.App.Behaviors">
+  <controls:PageLayout>
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="1.2*" />
+      </Grid.ColumnDefinitions>
+
+      <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,10,0">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleText}" Text="من أين خرج المال" />
+          <controls:ChartHost Grid.Row="1"
+                              Model="{Binding FlowChart}"
+                              SelectionCommand="{Binding DrillFlowCommand}" />
+        </Grid>
+      </Border>
+
+      <Border Grid.Column="1" Style="{StaticResource Card}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Style="{StaticResource SectionTitleText}" Text="الأنواع" />
+          <DockPanel Grid.Row="1">
+            <controls:GridFilterBar DockPanel.Dock="Top"
+                                    Margin="0,0,0,6"
+                                    Target="{Binding ElementName=FlowGrid}" />
+            <DataGrid x:Name="FlowGrid"
+                      Style="{StaticResource AppDataGrid}"
+                      ItemsSource="{Binding FlowRows}"
+                      SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                      behaviors:RowActivation.Command="{Binding DrillRowCommand}"
+                      behaviors:GridFilter.IsEnabled="True">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="النوع" Width="*" Binding="{Binding Label}" />
+                <DataGridTextColumn Header="الحركات" Width="Auto" Binding="{Binding Count, Converter={StaticResource Money}, ConverterParameter=N0}" ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="خارج" Width="Auto" Binding="{Binding Out, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="داخل" Width="Auto" Binding="{Binding In, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="الصافي" Width="Auto" Binding="{Binding Net, Converter={StaticResource Money}}" ElementStyle="{StaticResource NumberCell}" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </DockPanel>
+        </Grid>
+      </Border>
+    </Grid>
+  </controls:PageLayout>
+</UserControl>

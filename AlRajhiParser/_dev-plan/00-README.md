@@ -6,11 +6,11 @@ non-negotiables: **clean code (SOLID)** and **performance**.
 
 ## Phases
 
-| Phase | Deliverable | Exit criteria |
-|---|---|---|
-| 0 | `AlRajhiParser.Core` + `AlRajhiParser.Pdf` extracted; CLI rewritten on top of them | CLI output byte-identical for `--to-db-all`, `--report all`, `--report-pdf` |
-| 1 | `AlRajhiParser.App` (WPF): shell, import page, 9 report pages, filters, drill-down | Parse a folder and read every report without touching the console |
-| 2 | HTML export rendered from the same report model | One self-contained `.html`, Arabic correct, no JavaScript required |
+| Phase | Deliverable | Exit criteria | Status |
+|---|---|---|---|
+| 0 | `AlRajhiParser.Core` + `AlRajhiParser.Pdf` extracted; CLI rewritten on top of them | CLI output byte-identical for `--to-db-all`, `--report all`, `--report-pdf` | **Done** |
+| 1 | `AlRajhiParser.App` (WPF): shell, import page, 9 report pages, filters, drill-down | Parse a folder and read every report without touching the console | **Done** — see `03` and `04` for what was built and the deviations |
+| 2 | HTML export rendered from the same report model | One self-contained `.html`, Arabic correct, no JavaScript required | Not started |
 
 Phase 2 is out of scope for the first delivery but is designed for from day one — see
 `05-phase-2-html-export.md`.

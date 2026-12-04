@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="AlRajhiParser/AlRajhiParser.csproj" />
+  <Project Path="AlRajhiParser.App/AlRajhiParser.App.csproj" />
   <Project Path="AlRajhiParser.Benchmarks/AlRajhiParser.Benchmarks.csproj" />
   <Project Path="AlRajhiParser.Core/AlRajhiParser.Core.csproj" />
   <Project Path="AlRajhiParser.Pdf/AlRajhiParser.Pdf.csproj" />

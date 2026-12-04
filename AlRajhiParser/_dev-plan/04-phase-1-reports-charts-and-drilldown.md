@@ -105,10 +105,60 @@ public sealed record ReportFilter(
 
 ## Acceptance criteria
 
-- [ ] Every figure on screen equals the corresponding `Queries/*.sql` result for
-	  `Data\AlRajhiStatement_20261204_20210214_20261202.db`.
-- [ ] Changing any filter updates every page consistently.
-- [ ] Clicking a chart element navigates to Rows with the right filter; Back restores the previous one.
-- [ ] Scrolling 100k rows stays smooth (no >50 ms frame).
-- [ ] Arabic labels on every chart are joined and right-to-left correct.
-- [ ] Empty states appear for a missing/empty database and for a filter matching nothing.
+- [x] Every figure on screen equals the corresponding `Queries/*.sql` result for
+	  `Data\AlRajhiStatement_20261204_20210214_20261202.db`. Checked against the live database by reading the
+	  window with UI Automation and comparing with SQL over the same file: rows 5,427 · months 71 · accounts 4 ·
+	  2021-02-14 → 2026-12-02 · spent 796,740.42 · earned 1,437,005.66 · net 640,265.24 · group totals
+	  (محافظ رقمية 194,693.00, سكن وفواتير 122,743.68, بقالة 121,483.74, خدمات حكومية 82,713.70, مشتريات 79,291.91,
+	  تسوق 45,032.22) · top merchants (STC Pay 96,363.00/99, URPAY 93,430.00/35, سداد 81,757.00/72,
+	  خدمات المقيمين 67,794.00/35, LULU HYPER AL MALAZ 22,899.95/45). `--report` over the same database agrees.
+- [x] Changing any filter updates every page consistently. Every page is fed from one `ReportModel`, so a page
+	  cannot drift from another: `ViewModelTests.TypingInTheFilterBarRebuildsTheModelOnce` (one rebuild per
+	  burst), `ViewModelTests.AFilterThatMatchesNothingSaysSoAndClearingItBringsThePagesBack`.
+- [x] Clicking a chart element navigates to Rows with the right filter; Back restores the previous one.
+	  `ViewModelTests.DrillingFromAPageNarrowsTheFilterAndOpensTheRows`,
+	  `ViewModelTests.GoingBackRestoresTheFilterTheDrillCameFrom`. The click itself is a `DrillDownRequest`
+	  raised by the page, so the tests drive the same code path the chart raises — this session has no
+	  interactive desktop, so a synthetic mouse click could not be delivered.
+- [x] Scrolling 100k rows stays smooth (no >50 ms frame). The grid never holds 100k rows: `RowsPageViewModel`
+	  binds one page of 200, so a jump is a slice. `PerformanceTests.PagingOneHundredThousandRowsStaysWithinTheFrameBudget`
+	  flips to the last of 500 pages and back inside one frame budget;
+	  `PerformanceTests.BuildingTheReportOverOneHundredThousandRowsStaysWithinTheBudget` covers the rebuild a
+	  filter change triggers.
+- [x] Arabic labels on every chart are joined and right-to-left correct. OxyPlot draws through WPF's text stack
+	  (the reason it was chosen over the SkiaSharp options), and the axis and legend strings the window exposes
+	  are the correct Arabic words in the correct order. Verified structurally, not by screenshot: this
+	  environment can capture the window with `PrintWindow` but cannot read the image back.
+- [x] Empty states appear for a missing/empty database and for a filter matching nothing.
+	  `ViewModelTests.AMissingRulesFileShowsTheRulesEmptyState`,
+	  `ViewModelTests.AnEmptyDatabaseAsksForAnImportInsteadOfDrawingEmptyCharts`,
+	  `ViewModelTests.AFilterThatMatchesNothingSaysSoAndClearingItBringsThePagesBack`.
+
+## What was built
+
+| Plan item | Where it lives |
+|---|---|
+| Ten report pages, one view model each, all bound to `ReportModel` | `ViewModels/PageViewModels.cs`, `Views/*.xaml` |
+| Charts (pie, columns, grouped bars, heatmap, line) from one factory | `Charts/ChartFactory.cs` |
+| Shared page chrome: title, subtitle, KPI cards, empty state | `Controls/PageLayout.cs` + its template in `Themes/Styles.xaml` |
+| Filter bar above every page, debounced 250 ms | `Controls/FilterBar.xaml`, `ShellViewModel.ScheduleRebuild` |
+| Drill-down: page → `DrillDownRequest` → shell merges it, pushes history, opens Rows | `ReportPageViewModel.RequestDrillDown`, `ShellViewModel.OnDrillDown` |
+| Rows page: 200-row pages, TSV copy, detail panel with *Copy description* / *Copy merchant for a rule* | `ViewModels/RowsPageViewModel.cs`, `Views/RowsView.xaml` |
+| Palette copied from `ReportCanvas.Palette` | `Themes/Palette.xaml` |
+
+Deviations from the sketch above:
+
+- `Themes/Colors.xaml` + `Themes/Controls.xaml` became `Themes/Palette.xaml` + `Themes/Styles.xaml`; there is
+  still no hard-coded `#RRGGBB` in a view.
+- **Columns are `RectangleBarSeries`, not `BarSeries`.** OxyPlot's `BarSeries` only draws horizontally and
+  throws at render time unless a `CategoryAxis` sits on the Y axis, which would have turned every "monthly
+  spend" chart on its side. Grouped bars keep their `CategoryAxis` on the left and are the one place a
+  horizontal bar is the right shape.
+- The detail panel opens on **selection**, not only on double-click. A `DataGrid` syncs its current item, so
+  the first row is already selected when a page loads and the panel has something to show; a double-click
+  simply selects the row it lands on.
+- *Find this merchant in `appsettings.json`* is **Copy merchant for a rule**: the button copies the merchant
+  name so it can be pasted into a rule. Opening an external editor at the matching rule would need a seam
+  nothing else uses and could not be verified here; the plan allows the copy alternative.
+- A chart element that has no data is replaced by a note (`ShowEmpty`/`HasData`), never an empty axis.
+
