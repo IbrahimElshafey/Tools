@@ -7,13 +7,15 @@ namespace AlRajhiParser;
 /// Writes the parsed rows to a workbook that mirrors the statement layout: the details cell is
 /// split into التصنيف / الوقت / ملاحظة, مدين and دائن are kept as separate positive amounts so they
 /// can be summed and charted on their own, القيمة carries the signed movement, the derived الفئة
-/// follows and the account number from the statement header closes the row.
+/// follows and the account number from the statement header closes the row. Every amount cell holds
+/// a number: the side a movement does not use is written as 0 instead of staying empty, so a pivot
+/// table over the sheet shows 0 rather than '(blank)' and aggregates every row.
 /// </summary>
 internal static class ExcelExporter
 {
     private static readonly string[] Headers =
     [
-        "التاريخ", "التصنيف", "الوقت", "ملاحظة", "مدين", "دائن", "القيمة", "الرصيد", "الفئة", "الحساب",
+        "التاريخ", "التصنيف", "الوقت", "ملاحظة", "مدين", "دائن", "القيمة", "الرصيد", "الفئة", "المجموعة", "التدفق", "التاجر", "الحساب",
     ];
 
     // The locale prefix keeps Excel from rewriting the separators when the machine uses Arabic ones
@@ -60,15 +62,19 @@ internal static class ExcelExporter
             WriteTime(sheet.Cell(row, 3), transaction.Details.Time);
             sheet.Cell(row, 4).Value = transaction.Details.Note;
 
-            // A movement is either a debit or a credit; the other cell stays empty so SUM, AVERAGE and
-            // charts only see real values. القيمة keeps the signed movement for a quick net view.
-            if (transaction.Amount < 0) sheet.Cell(row, 5).Value = -transaction.Amount;
-            if (transaction.Amount > 0) sheet.Cell(row, 6).Value = transaction.Amount;
+            // A movement is either a debit or a credit; the unused side is written as 0 rather than
+            // left empty so a pivot table over the sheet sums and displays 0 instead of '(blank)'.
+            // القيمة keeps the signed movement for a quick net view.
+            sheet.Cell(row, 5).Value = transaction.Amount < 0 ? -transaction.Amount : 0m;
+            sheet.Cell(row, 6).Value = transaction.Amount > 0 ? transaction.Amount : 0m;
 
             sheet.Cell(row, 7).Value = transaction.Amount;
             sheet.Cell(row, 8).Value = transaction.Balance;
             sheet.Cell(row, 9).Value = transaction.Category;
-            sheet.Cell(row, 10).Value = transaction.Account;
+            sheet.Cell(row, 10).Value = transaction.Group;
+            sheet.Cell(row, 11).Value = transaction.Flow;
+            sheet.Cell(row, 12).Value = transaction.Merchant;
+            sheet.Cell(row, 13).Value = transaction.Account;
 
             sheet.Cell(row, 5).Style.NumberFormat.Format = AmountFormat;
             sheet.Cell(row, 6).Style.NumberFormat.Format = AmountFormat;
@@ -95,10 +101,114 @@ internal static class ExcelExporter
         sheet.Column(7).Width = 13;
         sheet.Column(8).Width = 14;
         sheet.Column(9).Width = 18;
-        sheet.Column(10).Width = 20;
+        sheet.Column(10).Width = 18;
+        sheet.Column(11).Width = 13;
+        sheet.Column(12).Width = 34;
+        sheet.Column(13).Width = 20;
+
+        WriteMonthlyExpenses(workbook, ordered);
 
         workbook.SaveAs(path);
     }
+
+    /// <summary>
+    /// A second sheet with the question the workbook exists for: what was spent each month, by the
+    /// bucket the category belongs to. Uncategorized rows are left out - they are not a category -
+    /// and their total is written under the matrix so the gap stays visible.
+    /// </summary>
+    private static void WriteMonthlyExpenses(XLWorkbook workbook, IReadOnlyList<Transaction> ordered)
+    {
+        var sheet = workbook.AddWorksheet("مصروفات شهرية");
+        sheet.RightToLeft = true;
+
+        var expenses = ordered
+            .Where(transaction => transaction.Flow == Flows.Expense && transaction.Amount < 0)
+            .ToList();
+
+        var months = ordered
+            .Select(transaction => Month(transaction.Date))
+            .Where(month => month is not null)
+            .Select(month => month!)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(month => month, StringComparer.Ordinal)
+            .ToList();
+
+        var groups = expenses
+            .GroupBy(transaction => transaction.Group, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(group => group.Sum(transaction => -transaction.Amount))
+            .Select(group => group.Key)
+            .ToList();
+
+        sheet.Cell(1, 1).Value = "المجموعة";
+        for (var column = 0; column < months.Count; column++)
+        {
+            sheet.Cell(1, column + 2).Value = months[column];
+        }
+
+        sheet.Cell(1, months.Count + 2).Value = "الإجمالي";
+
+        for (var row = 0; row < groups.Count; row++)
+        {
+            var group = groups[row];
+            var line = row + 2;
+            sheet.Cell(line, 1).Value = group;
+
+            for (var column = 0; column < months.Count; column++)
+            {
+                var month = months[column];
+                var total = expenses
+                    .Where(transaction => transaction.Group.Equals(group, StringComparison.OrdinalIgnoreCase)
+                                          && Month(transaction.Date) == month)
+                    .Sum(transaction => -transaction.Amount);
+
+                sheet.Cell(line, column + 2).Value = total;
+            }
+
+            sheet.Cell(line, months.Count + 2).FormulaA1 =
+                $"SUM({sheet.Cell(line, 2).Address.ToStringRelative()}:{sheet.Cell(line, months.Count + 1).Address.ToStringRelative()})";
+        }
+
+        var totalLine = groups.Count + 2;
+        sheet.Cell(totalLine, 1).Value = "الإجمالي";
+        for (var column = 0; column < months.Count; column++)
+        {
+            var month = months[column];
+            sheet.Cell(totalLine, column + 2).Value = expenses
+                .Where(transaction => Month(transaction.Date) == month)
+                .Sum(transaction => -transaction.Amount);
+        }
+
+        sheet.Cell(totalLine, months.Count + 2).FormulaA1 =
+            $"SUM({sheet.Cell(totalLine, 2).Address.ToStringRelative()}:{sheet.Cell(totalLine, months.Count + 1).Address.ToStringRelative()})";
+
+        var uncategorized = ordered
+            .Where(transaction => transaction.Flow == Flows.Uncategorized && transaction.Amount < 0)
+            .Sum(transaction => -transaction.Amount);
+
+        sheet.Cell(totalLine + 2, 1).Value = "غير مصنّف (خارج الجدول)";
+        sheet.Cell(totalLine + 2, 2).Value = uncategorized;
+
+        var used = sheet.Range(1, 1, Math.Max(totalLine, 2), Math.Max(months.Count + 2, 2));
+        used.Style.NumberFormat.Format = AmountFormat;
+        used.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+
+        var header = sheet.Range(1, 1, 1, months.Count + 2);
+        header.Style.Font.Bold = true;
+        header.Style.Font.FontColor = XLColor.White;
+        header.Style.Fill.BackgroundColor = XLColor.FromHtml("#1F4E78");
+
+        sheet.Range(totalLine, 1, totalLine, months.Count + 2).Style.Font.Bold = true;
+        sheet.Range(1, 1, totalLine, 1).Style.Font.Bold = true;
+        sheet.Column(1).Width = 26;
+        for (var column = 0; column <= months.Count; column++) sheet.Column(column + 2).Width = 12;
+        sheet.SheetView.FreezeRows(1);
+        sheet.SheetView.FreezeColumns(1);
+    }
+
+    private static string? Month(string date)
+        => DateTime.TryParseExact(date, "yyyy/MM/dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed.ToString("yyyy-MM", CultureInfo.InvariantCulture)
+            : null;
 
     private static void WriteDate(IXLCell cell, string value)
     {
